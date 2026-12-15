@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>РЕБ — прототип</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+<main>
+  <div id="mapwrap">
+    <canvas id="map" aria-label="Тактична карта"></canvas>
+    <div id="camwrap" hidden><canvas id="cam" width="360" height="200" aria-label="Камера дрона"></canvas></div>
+  </div>
+  <aside>
+    <div id="panel-body"></div>
+  </aside>
+</main>
+<div id="modal" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
