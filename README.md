@@ -1,7 +1,7 @@
-# EW Tower Defense — grey-box prototype
+# EW Tower Defense — vertical slice
 
-The first playable build: real jamming rules, plain visuals. It's for checking
-whether finding the right slot, LoRa and polarization is fun.
+A complete playable loop: a generated map, days of drones, quads and wings,
+jammer heat and breakdowns, picking new devices, and autosave. Plain visuals.
 
 ## Run
 
@@ -15,38 +15,47 @@ go build -o ewproto .        # one binary with the game inside it
 
 The game files are built into the binary, so rebuild after changing anything in `public/`.
 
-## Host it as a static site (optional)
+## Host it as a static site
 
-The game is only the files in `public/`; the Go server just hands them out. So the
-same folder also works on any static host, for example Cloudflare Pages:
-
-- **Dashboard:** Workers & Pages → Create → Pages → upload your files (drag and drop).
-  Name the project, then drop the `public` folder or `ew-game-site.zip`. To update,
-  open the project and create a new deployment the same way.
-- **Command line:** `npx wrangler pages deploy public --project-name=ew-game`
-
-The site gets an address like `https://ew-game.pages.dev`. A project made by direct
-upload can't be switched to Git deploys later.
+The game is only the files in `public/`; the Go server just hands them out. The live
+version runs on Cloudflare Pages, connected to the GitHub repo: every push to the main
+branch publishes it again, with no build command.
 
 ## How to play
 
-1. Press **+ РТР 1000–6000** and click the map to place a sensor. Devices go only into woods and tree lines (highlighted green while placing); a click snaps to the nearest tree cover. The map also shows heights (25 m contour lines) and the height under the cursor. The light-blue sector is where the sensor sees drones; hills block it.
-2. Press **+ РЕБ 200–900** (yellow) or **+ РЕБ 2200–2600** (orange) and click to place a jammer. It faces the nearest enemy border. Clicking a jammer shows its radio shadow (hatched) and 20 km range.
-3. Most drones come from the enemy side behind the ragged red line along the north and east edges. One takes off every ~12 s when none is flying (or press **Запустити дрон**). It flies to a town, searches around it, then strikes.
-4. When a sensor sees it, click the drone: its camera opens over the map, showing `VTX` and `RFMD:LQ`. Open **Таблиця RFMD** to guess its slot and LoRa.
-5. In the drone panel, click a jammer: it turns toward the drone, switches on, and its settings open right below. It follows the drone within ±90° of its central azimuth.
-6. Set the frequency (slider or ±10/±40 MHz), LoRa and polarization. A drone's control channel is 40 MHz wide, centred anywhere in the band in 10 MHz steps; the jammer covers 80 MHz. If it covers only part of the channel, jamming is weaker (half covered = −3 dB). A polarization change takes 10 s with no jamming.
-7. LQ at 0% for 2 s brings a quad down. The channel goes into the **Журнал відеоканалів**.
+1. **Start:** *Нова гра* generates a new map (5–7 towns, forests, an enemy border along the
+   north and east). Before placing anything on day 1, *Інша карта* rolls a different one.
+   *Продовжити* loads the autosave.
+2. **Prepare:** you start with 3 jammers and 2 sensors in stock. Press **+ РЕБ 200–900**
+   (yellow), **+ РЕБ 2200–2600** (orange) or **+ РТР 1000–6000** (light blue) and click the
+   map. Devices go only into woods and tree lines (highlighted green while placing), and the
+   map shows heights. New devices face the nearest enemy border; click one to turn it or move it.
+   Then press **Почати добу**.
+3. **Battle:** day 1 has 4 drones, and each day adds 2; at most 3 fly at once. From day 2
+   some are fixed-wing drones (wider turns, 200 m up, usually near 2400 MHz). Sensors detect
+   drones; tracks jump every 3 s.
+4. **Jam:** click a drone to open its camera, then click a jammer in the list: it turns
+   toward the drone, switches on, and its settings open below. Set the frequency (80 MHz
+   window over the drone's 40 MHz channel), LoRa and polarization (a change takes 10 s).
+   A quad falls 2 s after LQ hits 0%; a wing flies on and goes down only after 15 s at 0%.
+5. **Heat:** jammers start switched off. While on, they heat up, and hot jammers fail more
+   often. A failed one repairs itself in 60 s. A warning shows when one is overheating —
+   switch idle jammers off.
+6. **End of day:** once every drone is jammed or has hit, the stats screen shows detected,
+   jammed, hits, undetected hits and effectiveness. Pick 3 new devices (up to 40 jammers and
+   10 sensors in total), then move devices if you like and start the next day.
 
-Drone tracks jump to a new position every 3 s, like sensor reports (`trackUpdate` in `config.js`). The RFMD table and the channel log open full-screen; Esc or a click outside closes them, and the game keeps running behind. Space pauses. Esc cancels placing.
+The game saves itself every few seconds and at each phase change, in this browser. The RFMD
+table and the channel log open full-screen. Space pauses; Esc closes pop-ups or cancels placing.
 
 ## Testing helpers
 
-- **Усі дрони: так** shows undetected drones faded, plus each drone's real settings and jamming margin in its panel.
+- **Усі дрони: так** shows undetected drones faded, plus each drone's real settings and jamming margin in its panel. During a day it also adds a **Запустити дрон** button for an extra drone.
+- To start over, choose *Нова гра*; the autosave is stored in the browser under `ewgame.save.v1`.
 - **×5 / ×20** speed the clock up.
 - `window.__ew` in the browser console is the live game state.
 - `node tools/radio_test.mjs` checks the radio maths against the tuning sheet's LQ tests.
-- `node tools/sim_test.mjs` runs a jammed and an unjammed drone headless and checks radio shadow.
+- `node tools/sim_test.mjs` checks the rules headless: jammed and unjammed quads, wings, a whole day, picks, heat and failures, save/load, radio shadow.
 
 ## Files
 
@@ -55,13 +64,12 @@ Drone tracks jump to a new position every 3 s, like sensor reports (`trackUpdate
 | `main.go` | Serves `public/` locally, embedded in one binary |
 | `public/js/config.js` | Every tuning value from the sheet |
 | `public/js/radio.js` | Path loss, polarization, LoRa, pointing, LQ |
-| `public/js/terrain.js` | Heights, line of sight, roads, towns, map picture |
-| `public/js/game.js` | Game state and the once-per-second tick |
+| `public/js/terrain.js` | Map generation from a seed, line of sight, map pictures |
+| `public/js/game.js` | Game state, days, drones, heat, saving, the once-per-second tick |
 | `public/js/render.js` | Map and camera drawing |
 | `public/js/ui.js` | Top bar and side panel |
 | `public/js/main.js` | Loop, input, wiring |
 
 ## Not in this build yet
 
-Fixed-wing drones, procedural maps, jammer heat and failures, end-of-day screen and stats,
-moving devices between days, autosave, the English locale, and final art.
+Final art and sound, the English locale, a tutorial, and difficulty tuning.

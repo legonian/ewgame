@@ -1,21 +1,49 @@
-// Terrain: heights, line of sight, roads, towns and the map picture.
+// Terrain: a map generated from a seed. Heights, line of sight, towns,
+// roads, river, forests and the enemy side, plus the map pictures.
 // Coordinates are in km: x to the east, y to the south, (0,0) top-left.
+// Call generateMap(seed) before using anything else here.
 import { CFG } from './config.js';
 
 const N = CFG.grid;
 const CELL = CFG.mapKm / N;          // km per height sample
 const heights = new Float32Array((N + 1) * (N + 1));
+const FN = 400;                      // forest / enemy cells per side
+const FCELL = CFG.mapKm / FN;        // 100 m
+const forest = new Uint8Array(FN * FN);
+const enemy = new Uint8Array(FN * FN);
 
-// Fixed relief for the prototype. A ridge cuts the north-east
-// take-off point off from the towns, so radio shadow matters.
-const HILLS = [
-  { x: 10, y: 30, h: 150, s: 3 },
-  { x: 32, y: 34, h: 120, s: 2.5 },
-  { x: 15, y: 5, h: 90, s: 2 },
-  { x: 4, y: 22, h: 100, s: 2.5 },
-  { x: 22, y: 18, h: 60, s: 1.5 },
-];
-const RIDGE = { ax: 26, ay: 3, bx: 33, by: 17, h: 240, s: 0.9 };
+// These change with each map. ES module exports are live, so other
+// modules always see the current map.
+export let TOWNS = [];
+export let ROADS = [];
+export let RIVER = [];
+export let ENEMY_LINE = [];
+export let ENEMY_AREA = [];
+export let HEIGHT_RANGE = { lo: 0, hi: 1 };
+export let MAP_SEED = 0;
+let HILLS = [];
+let RIDGES = [];
+
+const TOWN_NAMES = ['Вишневе', "Кам'янка", 'Степове', 'Зелений Гай', 'Тихе', 'Липове', 'Нове Поле',
+  'Ясенове', 'Дубове', 'Березівка', 'Садове', 'Озерне', 'Калинівка', 'Соснівка'];
+
+// Seeded random numbers.
+export function mulberry32(a) {
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash(i, j) {
+  let h = (i * 374761393 + j * 668265263 + MAP_SEED * 2654435761) | 0;
+  h = (h ^ (h >>> 13)) * 1274126177;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+// ---------- Heights ----------
 
 function rawHeight(x, y) {
   let h = 120 + 15 * Math.sin(x / 6) + 10 * Math.cos(y / 7);
@@ -23,17 +51,13 @@ function rawHeight(x, y) {
     const d2 = (x - k.x) ** 2 + (y - k.y) ** 2;
     h += k.h * Math.exp(-d2 / (2 * k.s * k.s));
   }
-  // distance to the ridge segment
-  const { ax, ay, bx, by } = RIDGE;
-  const vx = bx - ax, vy = by - ay;
-  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)));
-  const d = Math.hypot(x - (ax + t * vx), y - (ay + t * vy));
-  h += RIDGE.h * Math.exp(-(d * d) / (2 * RIDGE.s * RIDGE.s));
+  for (const r of RIDGES) {
+    const vx = r.bx - r.ax, vy = r.by - r.ay;
+    const t = Math.max(0, Math.min(1, ((x - r.ax) * vx + (y - r.ay) * vy) / (vx * vx + vy * vy)));
+    const d = Math.hypot(x - (r.ax + t * vx), y - (r.ay + t * vy));
+    h += r.h * Math.exp(-(d * d) / (2 * r.s * r.s));
+  }
   return h;
-}
-
-for (let j = 0; j <= N; j++) {
-  for (let i = 0; i <= N; i++) heights[j * (N + 1) + i] = rawHeight(i * CELL, j * CELL);
 }
 
 // Ground height in metres at a point, bilinear between samples.
@@ -61,32 +85,8 @@ export function lineOfSight(ax, ay, aAgl, bx, by, bAgl) {
   return true;
 }
 
-export const TOWNS = [
-  { name: 'Вишневе', x: 17.8, y: 10 },
-  { name: "Кам'янка", x: 28.2, y: 20 },
-  { name: 'Степове', x: 5.6, y: 11.8 },
-];
+// ---------- Enemy side: a ragged line near the north and east edges ----------
 
-export const ROADS = [
-  { w: 3, pts: [[0, 12], [5.6, 11.8], [9.2, 11.4], [17.8, 10], [25.6, 11.6], [40, 9.6]] },
-  { w: 2, pts: [[17.8, 0], [17.8, 10], [18.8, 22.4], [17.2, 30.4], [16, 40]] },
-  { w: 2, pts: [[25.6, 11.6], [28.2, 20], [34, 30.4], [36, 40]] },
-];
-
-export const RIVER = [[0, 21], [6, 20], [10, 24], [16, 23.4], [22, 19], [30, 21], [36, 26], [40, 24.6]];
-
-// Seeded random numbers, so the prototype map is the same every time.
-function mulberry32(a) {
-  return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// Enemy side: a ragged line near the north and east edges, half the
-// map's perimeter. Most drones take off behind it.
 function raggedOffsets(rand, count) {
   const out = [];
   let v = 1;
@@ -98,8 +98,7 @@ function raggedOffsets(rand, count) {
   return out;
 }
 
-export const ENEMY_LINE = (() => {
-  const rand = mulberry32(77);
+function makeEnemyLine(rand) {
   const step = 0.8;
   const n = Math.round(CFG.mapKm / step) + 1;
   const north = raggedOffsets(rand, n); // y offset from the north edge
@@ -118,18 +117,27 @@ export const ENEMY_LINE = (() => {
     pts.push({ x, y, side: 'east' });
   }
   return pts;
-})();
+}
 
-// Polygon of the enemy side, for drawing and for "is this enemy ground".
-export const ENEMY_AREA = [{ x: 0, y: 0 }, ...ENEMY_LINE, { x: CFG.mapKm, y: CFG.mapKm }, { x: CFG.mapKm, y: 0 }];
-
-export function isEnemySide(x, y) {
+function insidePolygon(P, x, y) {
   let inside = false;
-  const P = ENEMY_AREA;
   for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
     if ((P[i].y > y) !== (P[j].y > y) && x < ((P[j].x - P[i].x) * (y - P[i].y)) / (P[j].y - P[i].y) + P[i].x) inside = !inside;
   }
   return inside;
+}
+
+export function isEnemySide(x, y) {
+  const i = Math.floor(x / FCELL), j = Math.floor(y / FCELL);
+  if (i < 0 || j < 0 || i >= FN || j >= FN) return true;
+  return enemy[j * FN + i] === 1;
+}
+
+// Distance in km from a point to the enemy line.
+export function distToEnemy(x, y) {
+  let bd = Infinity;
+  for (const p of ENEMY_LINE) bd = Math.min(bd, (p.x - x) ** 2 + (p.y - y) ** 2);
+  return Math.sqrt(bd);
 }
 
 export function randomTakeoff() {
@@ -152,31 +160,78 @@ export function nearestEnemyPoint(x, y) {
   return best;
 }
 
-function hash(i, j) {
-  let h = (i * 374761393 + j * 668265263) | 0;
-  h = (h ^ (h >>> 13)) * 1274126177;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+// ---------- Towns, roads, river ----------
+
+function makeTowns(rand) {
+  const count = 5 + Math.floor(rand() * 3); // 5–7
+  const names = [...TOWN_NAMES];
+  const towns = [];
+  for (let tries = 0; towns.length < count && tries < 2000; tries++) {
+    const x = 3 + rand() * 34, y = 3 + rand() * 34;
+    if (insidePolygon(ENEMY_AREA, x, y) || distToEnemy(x, y) < 6) continue;
+    if (towns.some((t) => Math.hypot(t.x - x, t.y - y) < 7)) continue;
+    const name = names.splice(Math.floor(rand() * names.length), 1)[0];
+    towns.push({ name, x, y });
+  }
+  return towns;
 }
+
+// A slightly bent road between two points.
+function bentRoad(rand, a, b, w) {
+  const mx = (a.x + b.x) / 2 + (rand() - 0.5) * 3, my = (a.y + b.y) / 2 + (rand() - 0.5) * 3;
+  return { w, pts: [[a.x, a.y], [mx, my], [b.x, b.y]] };
+}
+
+function makeRoads(rand, towns) {
+  const roads = [];
+  // Join all towns with the shortest network (Prim's algorithm).
+  const inTree = [towns[0]];
+  const rest = towns.slice(1);
+  while (rest.length) {
+    let best = null;
+    for (const a of inTree) for (const b of rest) {
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (!best || d < best.d) best = { a, b, d };
+    }
+    roads.push(bentRoad(rand, best.a, best.b, 3));
+    inTree.push(best.b);
+    rest.splice(rest.indexOf(best.b), 1);
+  }
+  // Two roads leave the map from towns, to the west and the south.
+  const west = towns.reduce((m, t) => (t.x < m.x ? t : m));
+  const south = towns.reduce((m, t) => (t.y > m.y ? t : m));
+  roads.push(bentRoad(rand, west, { x: 0, y: west.y + (rand() - 0.5) * 8 }, 2));
+  roads.push(bentRoad(rand, south, { x: south.x + (rand() - 0.5) * 8, y: CFG.mapKm }, 2));
+  return roads;
+}
+
+function makeRiver(rand) {
+  const pts = [];
+  let x = 0, y = 12 + rand() * 20, ang = (rand() - 0.5) * 0.6;
+  pts.push([x, y]);
+  while (x < CFG.mapKm && y > 0 && y < CFG.mapKm && pts.length < 40) {
+    ang += (rand() - 0.5) * 0.9;
+    ang = Math.max(-0.9, Math.min(0.9, ang));
+    x += Math.cos(ang) * 3; y += Math.sin(ang) * 3;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+// ---------- Forests: blobs and tree lines. Devices go only here. ----------
 
 // Each 6 km area has its own field direction.
 function fieldAngle(x, y) {
   return (hash(Math.floor(x / 6), Math.floor(y / 6)) - 0.5) * 0.9;
 }
 
-// ---------- Forests: blobs and tree lines. Devices go only here. ----------
-
-const FN = 400;                      // forest cells per side
-const FCELL = CFG.mapKm / FN;        // 100 m
-const forest = new Uint8Array(FN * FN);
-
 function markForest(x, y) {
   const i = Math.floor(x / FCELL), j = Math.floor(y / FCELL);
   if (i >= 0 && j >= 0 && i < FN && j < FN) forest[j * FN + i] = 1;
 }
 
-(() => {
-  const rand = mulberry32(2026);
-  // patches of woodland
+function makeForests(rand) {
+  forest.fill(0);
   for (let k = 0; k < 34; k++) {
     const cx = rand() * CFG.mapKm, cy = rand() * CFG.mapKm, r = 0.35 + rand() * 1.1;
     const a = rand() * 6.28, b = rand() * 6.28;
@@ -188,7 +243,6 @@ function markForest(x, y) {
       }
     }
   }
-  // tree lines along field edges, with gaps
   for (let k = 0; k < 70; k++) {
     const x0 = rand() * CFG.mapKm, y0 = rand() * CFG.mapKm;
     const ang = fieldAngle(x0, y0) + (rand() < 0.5 ? 0 : Math.PI / 2);
@@ -199,14 +253,20 @@ function markForest(x, y) {
       markForest(x0 + Math.cos(ang) * d, y0 + Math.sin(ang) * d);
     }
   }
-  // woods on high ground
   for (let j = 0; j < FN; j++) {
     for (let i = 0; i < FN; i++) {
       const x = (i + 0.5) * FCELL, y = (j + 0.5) * FCELL;
       if (groundAt(x, y) > 250 && hash(Math.floor(i / 4), Math.floor(j / 4)) > 0.35) forest[j * FN + i] = 1;
     }
   }
-})();
+  // no woods inside towns
+  for (const t of TOWNS) {
+    for (let y = t.y - 0.5; y <= t.y + 0.5; y += FCELL) for (let x = t.x - 0.5; x <= t.x + 0.5; x += FCELL) {
+      const i = Math.floor(x / FCELL), j = Math.floor(y / FCELL);
+      if (i >= 0 && j >= 0 && i < FN && j < FN) forest[j * FN + i] = 0;
+    }
+  }
+}
 
 export function isForest(x, y) {
   const i = Math.floor(x / FCELL), j = Math.floor(y / FCELL);
@@ -220,14 +280,52 @@ export function snapToForest(x, y, rKm) {
   const ci = Math.floor(x / FCELL), cj = Math.floor(y / FCELL);
   for (let j = cj - r; j <= cj + r; j++) {
     for (let i = ci - r; i <= ci + r; i++) {
-      if (i < 0 || j < 0 || i >= FN || j >= FN || !forest[j * FN + i]) continue;
+      if (i < 0 || j < 0 || i >= FN || j >= FN || !forest[j * FN + i] || enemy[j * FN + i]) continue;
       const px = (i + 0.5) * FCELL, py = (j + 0.5) * FCELL;
       const d = (px - x) ** 2 + (py - y) ** 2;
-      if (d < bd && !isEnemySide(px, py)) { bd = d; best = { x: px, y: py }; }
+      if (d < bd) { bd = d; best = { x: px, y: py }; }
     }
   }
   return best;
 }
+
+// ---------- Generation ----------
+
+export function generateMap(seed) {
+  MAP_SEED = seed >>> 0;
+  const rand = mulberry32(MAP_SEED || 1);
+
+  HILLS = [];
+  const hillCount = 6 + Math.floor(rand() * 4);
+  for (let k = 0; k < hillCount; k++) {
+    HILLS.push({ x: rand() * 40, y: rand() * 40, h: 60 + rand() * 110, s: 1.5 + rand() * 2 });
+  }
+  RIDGES = [];
+  const ridgeCount = 1 + Math.floor(rand() * 2);
+  for (let k = 0; k < ridgeCount; k++) {
+    const ax = 5 + rand() * 30, ay = 5 + rand() * 30, a = rand() * Math.PI, len = 6 + rand() * 8;
+    RIDGES.push({ ax, ay, bx: ax + Math.cos(a) * len, by: ay + Math.sin(a) * len, h: 150 + rand() * 90, s: 0.7 + rand() * 0.4 });
+  }
+  for (let j = 0; j <= N; j++) {
+    for (let i = 0; i <= N; i++) heights[j * (N + 1) + i] = rawHeight(i * CELL, j * CELL);
+  }
+  let lo = Infinity, hi = -Infinity;
+  for (const h of heights) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
+  HEIGHT_RANGE = { lo, hi };
+
+  ENEMY_LINE = makeEnemyLine(rand);
+  ENEMY_AREA = [{ x: 0, y: 0 }, ...ENEMY_LINE, { x: CFG.mapKm, y: CFG.mapKm }, { x: CFG.mapKm, y: 0 }];
+  for (let j = 0; j < FN; j++) {
+    for (let i = 0; i < FN; i++) enemy[j * FN + i] = insidePolygon(ENEMY_AREA, (i + 0.5) * FCELL, (j + 0.5) * FCELL) ? 1 : 0;
+  }
+
+  TOWNS = makeTowns(rand);
+  ROADS = makeRoads(rand, TOWNS);
+  RIVER = makeRiver(rand);
+  makeForests(rand);
+}
+
+// ---------- Pictures ----------
 
 const FIELDS = ['#cdbf95', '#b5a66e', '#9aa063', '#d9cda4', '#8b9356', '#c4b27a', '#a99b62', '#b8ab76', '#7e8650'];
 
@@ -274,12 +372,6 @@ export function paintGround(size = 600) {
 }
 
 // Height tint with 25 m contour lines, shown while placing devices.
-export const HEIGHT_RANGE = (() => {
-  let lo = Infinity, hi = -Infinity;
-  for (const h of heights) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
-  return { lo, hi };
-})();
-
 export function paintHeights(size = 600) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
@@ -308,7 +400,7 @@ export function paintHeights(size = 600) {
   return cv;
 }
 
-// Highlights woodland while placing devices.
+// Highlights woodland on our side while placing devices.
 export function paintForest(size = 600) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;

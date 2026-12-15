@@ -32,11 +32,18 @@ export class MapRenderer {
   constructor(canvas) {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
-    this.ground = paintGround(600);
+    this.resetMap();
     this.heightsImg = null; // painted on first use
     this.forestImg = null;
     this.hatch = hatchPattern(this.ctx);
     this.resize();
+  }
+
+  // Repaints the map pictures for a newly generated map.
+  resetMap() {
+    this.ground = paintGround(600);
+    this.heightsImg = null;
+    this.forestImg = null;
   }
 
   resize() {
@@ -179,7 +186,7 @@ export class MapRenderer {
     ctx.setLineDash([5, 4]); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(x, y, 2.6 * this.scale, rad(j.azimuth - CFG.rotLimit), rad(j.azimuth + CFG.rotLimit)); ctx.stroke();
     ctx.setLineDash([]);
-    const active = j.on && j.polTimer <= 0;
+    const active = j.on && !j.broken && j.polTimer <= 0;
     this.wedge(j.x, j.y, j.aim, CFG.beamHalf, CFG.jammerRange);
     ctx.globalAlpha = active ? 0.2 : 0.06;
     ctx.fillStyle = col; ctx.fill();
@@ -196,7 +203,14 @@ export class MapRenderer {
     if (d.kind === 'jammer') {
       ctx.fillStyle = bandColor(d.band); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
       ctx.fillRect(x - 9, y - 9, 18, 18); ctx.strokeRect(x - 9, y - 9, 18, 18);
-      chip(ctx, d.polTimer > 0 ? `${d.name} · ${Math.ceil(d.polTimer)} с` : d.name, x + 13, y + 18, bandColor(d.band), COLORS.ink);
+      const label = d.broken ? `${d.name} · ремонт ${Math.ceil(d.repairLeft)} с`
+        : d.polTimer > 0 ? `${d.name} · ${Math.ceil(d.polTimer)} с`
+        : d.heat >= CFG.overheatWarn ? `${d.name} · перегрів` : d.name;
+      if (d.broken) {
+        ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(x - 9, y - 9); ctx.lineTo(x + 9, y + 9); ctx.stroke();
+      }
+      chip(ctx, label, x + 13, y + 18, d.broken || d.heat >= CFG.overheatWarn ? COLORS.bone : bandColor(d.band), d.broken || d.heat >= CFG.overheatWarn ? COLORS.enemy : COLORS.ink);
     } else {
       ctx.fillStyle = COLORS.sand; ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -216,7 +230,14 @@ export class MapRenderer {
     ctx.globalAlpha = ghost ? 0.45 : 1;
     if (d.state === 'flying') {
       ctx.fillStyle = COLORS.bone; ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(x, y - 11); ctx.lineTo(x + 10, y + 8); ctx.lineTo(x - 10, y + 8); ctx.closePath();
+      ctx.beginPath();
+      if (d.type === 'wing') {
+        // a swept wing: wide and flat, nose forward
+        ctx.moveTo(x, y - 8); ctx.lineTo(x + 15, y + 6); ctx.lineTo(x, y + 2); ctx.lineTo(x - 15, y + 6);
+      } else {
+        ctx.moveTo(x, y - 11); ctx.lineTo(x + 10, y + 8); ctx.lineTo(x - 10, y + 8);
+      }
+      ctx.closePath();
       ctx.fill(); ctx.stroke();
       chip(ctx, ghost ? `${d.vtx} (не виявлено)` : String(d.vtx), x + 14, y + 4, COLORS.bone, COLORS.ink, '500 13px "IBM Plex Mono", monospace');
     } else if (d.state === 'hit') {

@@ -19,6 +19,7 @@ export const CFG = {
   lqFullAt: -10,         // margin (dB) at which LQ is 100%
   lqZeroAt: 3,           // margin (dB) at which LQ is 0%
   quadLossDelay: 2,      // s at 0% before a quad falls
+  wingLossDelay: 15,     // s at 0% before a wing goes down (it flies on meanwhile)
   // Sensor
   sensorRange: 20,       // km
   sensorHalf: 30,        // degrees (sector is 60° wide)
@@ -26,6 +27,22 @@ export const CFG = {
   quadSpeedKmh: 60,
   speedMult: 4,
   quadAlt: 100,          // m above ground
+  wingSpeedKmh: 150,
+  wingAlt: 200,          // m above ground
+  // Jammer heat and failures
+  heatGain: 1,           // % per s while switched on
+  heatLoss: 2,           // % per s while off
+  baseFailure: 0.1,      // % per minute at zero heat
+  fullHeatFailure: 5,    // % per minute at full heat
+  overheatWarn: 80,      // % heat for the warning
+  repairTime: 60,        // s
+  // Days
+  dronesDay1: 4,
+  dronesPerDay: 2,       // added each day
+  launchGap: [20, 60],   // s between launches
+  startJammers: 3,
+  startSensors: 2,
+  picksPerDay: 3,
   // Day
   rfmdAccuracy: 0.9,
   tick: 1,               // s, simulation step
