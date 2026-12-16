@@ -85,36 +85,15 @@ export function lineOfSight(ax, ay, aAgl, bx, by, bAgl) {
   return true;
 }
 
-// ---------- Enemy side: a ragged line near the north and east edges ----------
-
-function raggedOffsets(rand, count) {
-  const out = [];
-  let v = 1;
-  for (let i = 0; i < count; i++) {
-    v += (rand() - 0.5) * 0.9;
-    v = Math.max(0.4, Math.min(2.2, v));
-    out.push(v);
-  }
-  return out;
-}
+// ---------- Enemy side: a ragged line along the top edge ----------
 
 function makeEnemyLine(rand) {
-  const step = 0.8;
-  const n = Math.round(CFG.mapKm / step) + 1;
-  const north = raggedOffsets(rand, n); // y offset from the north edge
-  const east = raggedOffsets(rand, n);  // x offset from the east edge
-  const nAt = (x) => { const f = x / step, i = Math.min(n - 2, Math.floor(f)); return north[i] + (north[i + 1] - north[i]) * (f - i); };
-  const eAt = (y) => { const f = y / step, i = Math.min(n - 2, Math.floor(f)); return east[i] + (east[i + 1] - east[i]) * (f - i); };
   const pts = [];
-  for (let x = 0; x <= CFG.mapKm; x += 0.2) {
-    const y = nAt(x);
-    if (x > CFG.mapKm - eAt(y)) break;
-    pts.push({ x, y, side: 'north' });
-  }
-  for (let y = 0; y <= CFG.mapKm + 1e-9; y += 0.2) {
-    const x = CFG.mapKm - eAt(y);
-    if (y < nAt(x)) continue;
-    pts.push({ x, y, side: 'east' });
+  let v = 1.2;
+  for (let x = 0; x <= CFG.mapKm + 1e-9; x += 0.4) {
+    v += (rand() - 0.5) * 0.7;
+    v = Math.max(0.6, Math.min(2.4, v));
+    pts.push({ x, y: v });
   }
   return pts;
 }
@@ -140,14 +119,15 @@ export function distToEnemy(x, y) {
   return Math.sqrt(bd);
 }
 
+// Most drones take off behind the enemy line on top; about 1 in 6 come
+// from the upper part of the left or right edge. None from the bottom.
 export function randomTakeoff() {
-  if (Math.random() < 0.85) {
+  if (Math.random() < 5 / 6) {
     const p = ENEMY_LINE[Math.floor(Math.random() * ENEMY_LINE.length)];
-    const k = 0.2 + Math.random() * 0.4; // somewhere behind the line
-    return p.side === 'north' ? { x: p.x, y: p.y * k } : { x: CFG.mapKm - (CFG.mapKm - p.x) * k, y: p.y };
+    return { x: p.x, y: p.y * (0.2 + Math.random() * 0.4) };
   }
-  const s = Math.random() * 80;
-  return s < 40 ? { x: 0.3, y: s } : { x: s - 40, y: 39.7 };
+  const y = 3 + Math.random() * 21;
+  return Math.random() < 0.5 ? { x: 0.3, y } : { x: CFG.mapKm - 0.3, y };
 }
 
 // Nearest point of the enemy line, to face new devices toward it.
@@ -220,6 +200,16 @@ function makeRiver(rand) {
 
 // ---------- Forests: blobs and tree lines. Devices go only here. ----------
 
+// Smooth value noise, 0..1, with features about `scale` km across.
+function valueNoise(x, y, scale) {
+  const gx = x / scale, gy = y / scale;
+  const i = Math.floor(gx), j = Math.floor(gy);
+  const fx = gx - i, fy = gy - j;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1);
+  return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+}
+
 // Each 6 km area has its own field direction.
 function fieldAngle(x, y) {
   return (hash(Math.floor(x / 6), Math.floor(y / 6)) - 0.5) * 0.9;
@@ -256,7 +246,8 @@ function makeForests(rand) {
   for (let j = 0; j < FN; j++) {
     for (let i = 0; i < FN; i++) {
       const x = (i + 0.5) * FCELL, y = (j + 0.5) * FCELL;
-      if (groundAt(x, y) > 250 && hash(Math.floor(i / 4), Math.floor(j / 4)) > 0.35) forest[j * FN + i] = 1;
+      // woods on high ground, in soft organic patches
+      if (groundAt(x, y) > 235 && 0.65 * valueNoise(x, y, 1.3) + 0.35 * valueNoise(x + 17, y + 9, 0.45) > 0.52) forest[j * FN + i] = 1;
     }
   }
   // no woods inside towns
@@ -314,7 +305,7 @@ export function generateMap(seed) {
   HEIGHT_RANGE = { lo, hi };
 
   ENEMY_LINE = makeEnemyLine(rand);
-  ENEMY_AREA = [{ x: 0, y: 0 }, ...ENEMY_LINE, { x: CFG.mapKm, y: CFG.mapKm }, { x: CFG.mapKm, y: 0 }];
+  ENEMY_AREA = [{ x: 0, y: 0 }, ...ENEMY_LINE, { x: CFG.mapKm, y: 0 }];
   for (let j = 0; j < FN; j++) {
     for (let i = 0; i < FN; i++) enemy[j * FN + i] = insidePolygon(ENEMY_AREA, (i + 0.5) * FCELL, (j + 0.5) * FCELL) ? 1 : 0;
   }

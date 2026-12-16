@@ -3,8 +3,9 @@ import { CFG, JAM_BW } from '../public/js/config.js';
 import {
   newGame, tick, addJammer, addSensor, spawnDrone, computeShadow, startDay, nextDay,
   addPick, picksDone, dronesForDay, serialize, deserialize,
+  deleteDevice, setAimOffset, aimOffset, setCentre, jammerState,
 } from '../public/js/game.js';
-import { TOWNS } from '../public/js/terrain.js';
+import { TOWNS, randomTakeoff, ENEMY_LINE } from '../public/js/terrain.js';
 
 let failed = 0;
 const check = (name, ok, info = '') => {
@@ -93,5 +94,27 @@ m.inventory.jammer = 1;
 const mj = addJammer(m, TOWNS[0].x, TOWNS[0].y, 'low', 0);
 const sh = computeShadow(mj);
 check('radio shadow on a generated map', sh.mask.some((v) => v === 2));
+
+// Manual turning, central direction, delete
+const r = newGame(11);
+const rj = addJammer(r, 20, 20, 'low', 0);
+setAimOffset(rj, 200);
+check('turning stops at +90°', aimOffset(rj) === 90 && Math.round(rj.aim) === 90);
+setAimOffset(rj, -45);
+check('turning to −45° from centre', Math.round(rj.aim) === 315);
+check('jammer state starts as setup (off)', jammerState(rj) === 'off');
+startDay(r);
+check('central direction locked during a day', setCentre(r, rj, 90) === false && rj.azimuth === 0);
+check('cannot delete during a day', deleteDevice(r, rj) === false);
+r.phase = 'prep';
+const before = r.inventory.jammer;
+check('delete between days returns to stock', deleteDevice(r, rj) && r.inventory.jammer === before + 1 && r.devices.length === 0);
+
+// Take-offs: none from the bottom; most from behind the top line
+let side = 0, bottom = 0;
+for (let i = 0; i < 6000; i++) { const p = randomTakeoff(); if (p.y > 25) bottom++; if (p.x < 0.5 || p.x > 39.5) side++; }
+check('no take-offs from the bottom', bottom === 0);
+check('about 1 in 6 from the sides', side / 6000 > 0.1 && side / 6000 < 0.25, `${Math.round((side / 6000) * 100)}%`);
+check('enemy line runs along the top', ENEMY_LINE.every((p) => p.y < 3));
 
 process.exit(failed ? 1 : 0);

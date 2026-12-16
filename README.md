@@ -23,39 +23,43 @@ branch publishes it again, with no build command.
 
 ## How to play
 
-1. **Start:** *Нова гра* generates a new map (5–7 towns, forests, an enemy border along the
-   north and east). Before placing anything on day 1, *Інша карта* rolls a different one.
-   *Продовжити* loads the autosave.
+1. **Main menu:** *Нова гра* generates a new map (5–7 towns, forests, an enemy line along
+   the top). Saved maps are listed with their day and when you last played; *Продовжити*
+   loads one, *Видалити* (press twice) removes it. *Меню* in the top bar brings you back here.
+   Before placing anything on day 1, *Інша карта* rolls a different map.
 2. **Prepare:** you start with 3 jammers and 2 sensors in stock. Press **+ РЕБ 200–900**
    (yellow), **+ РЕБ 2200–2600** (orange) or **+ РТР 1000–6000** (light blue) and click the
    map. Devices go only into woods and tree lines (highlighted green while placing), and the
-   map shows heights. New devices face the nearest enemy border; click one to turn it or move it.
-   Then press **Почати добу**.
-3. **Battle:** day 1 has 4 drones, and each day adds 2; at most 3 fly at once. From day 2
-   some are fixed-wing drones (wider turns, 200 m up, usually near 2400 MHz). Sensors detect
-   drones; tracks jump every 3 s.
-4. **Jam:** click a drone to open its camera, then click a jammer in the list: it turns
-   toward the drone, switches on, and its settings open below. Set the frequency (80 MHz
-   window over the drone's 40 MHz channel), LoRa and polarization (a change takes 10 s).
+   map shows heights. A new device faces the enemy line: that is the centre of its 180° range.
+   Between days you can change that centre, move a device, or send it back to stock.
+   Then press **Почати добу** at the top — the same button becomes *Пауза* / *Продовжити*.
+3. **Battle:** day 1 has 4 drones, and each day adds 2; at most 3 fly at once. Most come from
+   behind the enemy line on top, about 1 in 6 from the upper part of the left or right edge,
+   none from the bottom. From day 2 some are fixed-wing drones. Tracks jump every 3 s.
+4. **Jam:** click a drone to open its camera. Jammers that can reach it (right band, in range,
+   inside their 180°, not behind a hill) are highlighted; each row says whether the drone is
+   in the beam or which way to turn. Click one to set it up while watching LQ:
+   frequency (80 MHz window over the drone's 40 MHz channel), LoRa, polarization (10 s to
+   change), and the beam direction within ±90° of its centre. Then press **Увімкнути**.
    A quad falls 2 s after LQ hits 0%; a wing flies on and goes down only after 15 s at 0%.
-5. **Heat:** jammers start switched off. While on, they heat up, and hot jammers fail more
-   often. A failed one repairs itself in 60 s. A warning shows when one is overheating —
-   switch idle jammers off.
+5. **Device states:** a jammer shows *Налаштування* (switched off, being set up — hollow icon on
+   the map), *Працює* (jamming — solid icon), *Зміна поляризації* or *Несправна*. While on it
+   heats up; a hot jammer fails more often, then repairs itself in 60 s. Switch idle jammers off.
 6. **End of day:** once every drone is jammed or has hit, the stats screen shows detected,
    jammed, hits, undetected hits and effectiveness. Pick 3 new devices (up to 40 jammers and
-   10 sensors in total), then move devices if you like and start the next day.
+   10 sensors in total), then rearrange and start the next day.
 
-The game saves itself every few seconds and at each phase change, in this browser. The RFMD
+Each map saves itself every few seconds and at each phase change, in this browser. The RFMD
 table and the channel log open full-screen. Space pauses; Esc closes pop-ups or cancels placing.
 
 ## Testing helpers
 
-- **Усі дрони: так** shows undetected drones faded, plus each drone's real settings and jamming margin in its panel. During a day it also adds a **Запустити дрон** button for an extra drone.
-- To start over, choose *Нова гра*; the autosave is stored in the browser under `ewgame.save.v1`.
+- **Усі: так** shows undetected drones faded, plus each drone's real settings and jamming margin in its panel. During a day it also adds a **Запустити дрон** button for an extra drone.
+- Saves live in the browser's local storage under `ewgame.saves.v2` (the list) and `ewgame.save.v2.<id>`.
 - **×5 / ×20** speed the clock up.
 - `window.__ew` in the browser console is the live game state.
 - `node tools/radio_test.mjs` checks the radio maths against the tuning sheet's LQ tests.
-- `node tools/sim_test.mjs` checks the rules headless: jammed and unjammed quads, wings, a whole day, picks, heat and failures, save/load, radio shadow.
+- `node tools/sim_test.mjs` checks the rules headless: jammed and unjammed quads, wings, a whole day, picks, heat and failures, save/load, radio shadow, manual turning, delete, where drones take off.
 
 ## Files
 
@@ -68,7 +72,8 @@ table and the channel log open full-screen. Space pauses; Esc closes pop-ups or 
 | `public/js/game.js` | Game state, days, drones, heat, saving, the once-per-second tick |
 | `public/js/render.js` | Map and camera drawing |
 | `public/js/ui.js` | Top bar and side panel |
-| `public/js/main.js` | Loop, input, wiring |
+| `public/js/saves.js` | Several saved maps in local storage |
+| `public/js/main.js` | Main menu, loop, input, wiring |
 
 ## Not in this build yet
 

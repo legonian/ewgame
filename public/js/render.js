@@ -172,7 +172,12 @@ export class MapRenderer {
 
   drawSensorSector(s, ui) {
     const { ctx } = this;
-    this.wedge(s.x, s.y, s.azimuth, CFG.sensorHalf, CFG.sensorRange);
+    // ±90° turning range around the central direction
+    const [sx, sy] = this.px(s.x, s.y);
+    ctx.setLineDash([5, 4]); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 2.2 * this.scale, rad(s.azimuth - CFG.rotLimit), rad(s.azimuth + CFG.rotLimit)); ctx.stroke();
+    ctx.setLineDash([]);
+    this.wedge(s.x, s.y, s.aim ?? s.azimuth, CFG.sensorHalf, CFG.sensorRange);
     ctx.fillStyle = 'rgba(94,200,242,0.12)'; ctx.fill();
     ctx.setLineDash([8, 6]); ctx.strokeStyle = COLORS.sensor;
     ctx.lineWidth = ui.selected?.id === s.id ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([]);
@@ -201,11 +206,20 @@ export class MapRenderer {
     const [x, y] = this.px(d.x, d.y);
     const sel = ui.selected?.id === d.id;
     if (d.kind === 'jammer') {
-      ctx.fillStyle = bandColor(d.band); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
-      ctx.fillRect(x - 9, y - 9, 18, 18); ctx.strokeRect(x - 9, y - 9, 18, 18);
+      // switched off (setup): hollow square in the band colour; working: solid
+      const working = d.on && !d.broken && d.polTimer <= 0;
+      ctx.lineWidth = 3;
+      if (d.on && !d.broken) {
+        ctx.fillStyle = bandColor(d.band); ctx.strokeStyle = COLORS.ink;
+        ctx.fillRect(x - 9, y - 9, 18, 18); ctx.strokeRect(x - 9, y - 9, 18, 18);
+      } else {
+        ctx.fillStyle = COLORS.ink; ctx.fillRect(x - 9, y - 9, 18, 18);
+        ctx.strokeStyle = bandColor(d.band); ctx.strokeRect(x - 7.5, y - 7.5, 15, 15);
+      }
       const label = d.broken ? `${d.name} · ремонт ${Math.ceil(d.repairLeft)} с`
-        : d.polTimer > 0 ? `${d.name} · ${Math.ceil(d.polTimer)} с`
-        : d.heat >= CFG.overheatWarn ? `${d.name} · перегрів` : d.name;
+        : d.polTimer > 0 ? `${d.name} · поляр. ${Math.ceil(d.polTimer)} с`
+        : d.heat >= CFG.overheatWarn ? `${d.name} · перегрів`
+        : working ? d.name : `${d.name} · вимк.`;
       if (d.broken) {
         ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(x - 9, y - 9); ctx.lineTo(x + 9, y + 9); ctx.stroke();

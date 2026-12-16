@@ -67,6 +67,7 @@ export function newGame(seed = Math.floor(Math.random() * 1e9)) {
     videoLog: [],         // { vtx, freq, lora, pol, day }
     rfmdTable: makeRfmdTable(),
     inventory: { jammer: CFG.startJammers, sensor: CFG.startSensors },
+    counters: { jammer: 0, sensor: 0 }, // for device names
     plan: { total: dronesForDay(1), launched: 0, nextIn: 10 },
     stats: emptyStats(),
     picks: [],
@@ -103,7 +104,7 @@ function endDay(state) {
   state.picks = [];
   for (const j of state.devices) {
     if (j.kind !== 'jammer') continue;
-    j.broken = false; j.repairLeft = 0; j.heat = 0; j.target = null;
+    j.broken = false; j.repairLeft = 0; j.heat = 0;
   }
   log(state, `Доба ${state.day} завершена`);
 }
@@ -144,16 +145,23 @@ export function nextDay(state) {
 
 // ---------- Devices ----------
 
+function nextName(state, kind) {
+  state.counters ??= { jammer: 0, sensor: 0 };
+  const n = ++state.counters[kind];
+  return `${kind === 'jammer' ? 'РЕБ' : 'РТР'}-${String(n).padStart(2, '0')}`;
+}
+
+// A new device faces `azimuth`, the middle of its 180° range. It starts
+// in setup (jammers switched off) so the player can tune it first.
 export function addJammer(state, x, y, band, azimuth) {
   if (state.inventory.jammer <= 0) return null;
   state.inventory.jammer--;
-  const n = state.devices.filter((d) => d.kind === 'jammer').length + 1;
   const r = jammerCentreRange(band);
   const j = {
-    id: state.nextId++, kind: 'jammer', name: `РЕБ-${String(n).padStart(2, '0')}`,
+    id: state.nextId++, kind: 'jammer', name: nextName(state, 'jammer'),
     band, x, y, azimuth, aim: azimuth,
     freq: Math.round((r.min + r.max) / 2 / FREQ_STEP) * FREQ_STEP,
-    lora: 'U', pol: 'D', polTarget: 'D', polTimer: 0, on: false, target: null, // off until assigned, so it stays cool
+    lora: 'U', pol: 'D', polTarget: 'D', polTimer: 0, on: false,
     heat: 0, broken: false, repairLeft: 0, shadow: null,
   };
   state.devices.push(j);
@@ -164,20 +172,57 @@ export function addJammer(state, x, y, band, azimuth) {
 export function addSensor(state, x, y, azimuth) {
   if (state.inventory.sensor <= 0) return null;
   state.inventory.sensor--;
-  const n = state.devices.filter((d) => d.kind === 'sensor').length + 1;
-  const s = { id: state.nextId++, kind: 'sensor', name: `РТР-${String(n).padStart(2, '0')}`, x, y, azimuth };
+  const s = { id: state.nextId++, kind: 'sensor', name: nextName(state, 'sensor'), x, y, azimuth, aim: azimuth };
   state.devices.push(s);
   log(state, `${s.name} розміщено`);
   return s;
 }
 
-// Moving a placed device is allowed only while preparing a day.
+// Moving, deleting and changing the central direction: only between days.
 export function moveDevice(state, dev, x, y, azimuth) {
   if (state.phase !== 'prep') return false;
-  dev.x = x; dev.y = y; dev.azimuth = azimuth;
-  if (dev.kind === 'jammer') { dev.aim = azimuth; dev.shadow = null; }
+  dev.x = x; dev.y = y; dev.azimuth = azimuth; dev.aim = azimuth;
+  if (dev.kind === 'jammer') dev.shadow = null;
   log(state, `${dev.name} переміщено`);
   return true;
+}
+
+export function deleteDevice(state, dev) {
+  if (state.phase !== 'prep') return false;
+  state.devices = state.devices.filter((d) => d !== dev);
+  state.inventory[dev.kind]++;
+  log(state, `${dev.name} повернуто в запас`);
+  return true;
+}
+
+export function setCentre(state, dev, azimuth) {
+  if (state.phase !== 'prep') return false;
+  dev.azimuth = (azimuth + 360) % 360;
+  dev.aim = dev.azimuth;
+  return true;
+}
+
+// Turns a device within ±90° of its central direction. offset is -90..90.
+export function setAimOffset(dev, offset) {
+  const o = Math.max(-CFG.rotLimit, Math.min(CFG.rotLimit, offset));
+  dev.aim = (dev.azimuth + o + 360) % 360;
+}
+
+export const aimOffset = (dev) => Math.round(angleDiff(dev.azimuth, dev.aim));
+
+// What a jammer is doing right now, for the panel and the map.
+export function jammerState(j) {
+  if (j.broken) return 'broken';
+  if (j.polTimer > 0) return 'switching';
+  return j.on ? 'on' : 'off';
+}
+
+// Can this jammer reach the drone at all, if turned and tuned right?
+export function canReach(j, d) {
+  if (j.broken || j.band !== d.band) return false;
+  if (Math.hypot(d.x - j.x, d.y - j.y) > CFG.jammerRange) return false;
+  if (Math.abs(angleDiff(j.azimuth, bearing(j.x, j.y, d.x, d.y))) > CFG.rotLimit) return false;
+  return lineOfSight(j.x, j.y, CFG.antennaHeight, d.x, d.y, d.alt);
 }
 
 export function setPolarization(j, pol) {
@@ -266,7 +311,7 @@ function updateDetection(state, d) {
     if (s.kind !== 'sensor') continue;
     const dist = Math.hypot(d.x - s.x, d.y - s.y);
     if (dist > CFG.sensorRange) continue;
-    if (Math.abs(angleDiff(s.azimuth, bearing(s.x, s.y, d.x, d.y))) > CFG.sensorHalf) continue;
+    if (Math.abs(angleDiff(s.aim ?? s.azimuth, bearing(s.x, s.y, d.x, d.y))) > CFG.sensorHalf) continue;
     if (!lineOfSight(s.x, s.y, CFG.antennaHeight, d.x, d.y, d.alt)) continue;
     d.detected = true;
     break;
@@ -276,22 +321,6 @@ function updateDetection(state, d) {
     d.everDetected = true;
     state.stats.detected++;
     log(state, `Виявлено VTX ${d.vtx}${d.type === 'wing' ? ' · крило' : ''}`);
-  }
-}
-
-// Turns a jammer toward a drone, as far as its ±90° rotation allows.
-export function aimAt(j, d) {
-  const off = angleDiff(j.azimuth, bearing(j.x, j.y, d.x, d.y));
-  const lim = CFG.rotLimit;
-  j.aim = (j.azimuth + Math.max(-lim, Math.min(lim, off)) + 360) % 360;
-}
-
-function updateAim(state) {
-  for (const j of state.devices) {
-    if (j.kind !== 'jammer' || j.target === null) continue;
-    const d = state.drones.find((x) => x.id === j.target);
-    if (!d || d.state !== 'flying') { j.target = null; continue; }
-    if (d.detected) aimAt(j, d); // keep the last aim while the track is lost
   }
 }
 
@@ -392,8 +421,6 @@ export function tick(state) {
     updateDetection(state, d);
   }
 
-  updateAim(state);
-
   // Tracks jump to a new position every few seconds, like sensor reports.
   if (state.t % CFG.trackUpdate === 0) {
     for (const d of state.drones) if (d.state === 'flying') { d.shownX = d.x; d.shownY = d.y; }
@@ -454,6 +481,13 @@ export function deserialize(json) {
   generateMap(state.seed);
   // Drones point at their town by name, so restore the shared objects.
   for (const d of state.drones) d.town = TOWNS.find((t) => t.name === d.town.name) || d.town;
-  for (const j of state.devices) if (j.kind === 'jammer') j.shadow = null;
+  for (const dev of state.devices) {
+    if (dev.kind === 'jammer') { dev.shadow = null; delete dev.target; }
+    dev.aim ??= dev.azimuth;
+  }
+  state.counters ??= {
+    jammer: state.devices.filter((d) => d.kind === 'jammer').length,
+    sensor: state.devices.filter((d) => d.kind === 'sensor').length,
+  };
   return state;
 }

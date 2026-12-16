@@ -1,40 +1,25 @@
-// Wires the game together: start screen, loop, input, panel and autosave.
+// Wires the game together: main menu, loop, input, panel and autosave.
 import { CFG, BANDS, JAM_BW } from './config.js';
 import {
-  newGame, tick, addJammer, addSensor, moveDevice, setPolarization, spawnDrone, computeShadow,
-  bearing, aimAt, jammerCentreRange, startDay, nextDay, addPick, removePick,
-  serialize, deserialize, SAVE_KEY,
+  newGame, tick, addJammer, addSensor, moveDevice, deleteDevice, setCentre, setAimOffset, aimOffset,
+  setPolarization, spawnDrone, computeShadow, bearing, jammerCentreRange, startDay, nextDay,
+  addPick, removePick,
 } from './game.js';
 import { snapToForest, nearestEnemyPoint } from './terrain.js';
+import { listSaves, saveGame, loadGame, deleteSave, newSaveId } from './saves.js';
 import { MapRenderer, drawCamera } from './render.js';
 import { renderTop, renderPanel, renderModal } from './ui.js';
 
-// ---------- Saving (browser storage can be missing or full: never fatal) ----------
-
-function readSave() {
-  try {
-    const json = localStorage.getItem(SAVE_KEY);
-    if (!json) return null;
-    const { day, phase } = JSON.parse(json);
-    return { json, day, phase };
-  } catch { return null; }
-}
-
-function writeSave() {
-  if (!started) return;
-  try { localStorage.setItem(SAVE_KEY, serialize(state)); } catch { /* storage unavailable */ }
-}
-
 // ---------- State ----------
 
-let state = newGame();      // a map behind the start screen
-let started = false;        // true once the player picked new game or continue
-let save = readSave();
+let state = newGame();      // a map behind the main menu
+let started = false;        // true once a game is being played
+let saves = listSaves();
 window.__ew = state;        // for debugging in the browser console
 
 const ui = {
   selected: null, placing: null, mouse: null, snap: null,
-  showAll: false, modal: 'start', activeJammer: null,
+  showAll: false, modal: 'start', activeJammer: null, confirmDelete: null, canResume: false,
   speed: 1, paused: false, shadow: null, shadowFor: null,
 };
 
@@ -49,10 +34,15 @@ const renderer = new MapRenderer(mapCanvas);
 let dirty = true;
 const refresh = () => { dirty = true; };
 
+function writeSave() {
+  if (started) saveGame(state);
+}
+
 function useState(s) {
   state = s;
   window.__ew = s;
   ui.selected = null; ui.placing = null; ui.shadow = null; ui.shadowFor = null; ui.activeJammer = null;
+  ui.paused = false;
   renderer.resetMap();
   refresh();
 }
@@ -63,17 +53,15 @@ function selectedObject() {
   return s.kind === 'drone' ? state.drones.find((d) => d.id === s.id) : state.devices.find((d) => d.id === s.id);
 }
 
+function showShadow(j) {
+  if (!j.shadow) j.shadow = computeShadow(j);
+  ui.shadow = j.shadow; ui.shadowFor = j;
+}
+
 function select(obj) {
   ui.selected = obj ? { kind: obj.kind ?? 'drone', id: obj.id } : null;
-  ui.shadow = null; ui.shadowFor = null;
-  if (obj && !obj.kind) {
-    const tracking = state.devices.find((j) => j.kind === 'jammer' && j.target === obj.id);
-    ui.activeJammer = tracking ? tracking.id : null;
-  }
-  if (obj && obj.kind === 'jammer') {
-    if (!obj.shadow) obj.shadow = computeShadow(obj);
-    ui.shadow = obj.shadow; ui.shadowFor = obj;
-  }
+  ui.shadow = null; ui.shadowFor = null; ui.activeJammer = null;
+  if (obj && obj.kind === 'jammer') showShadow(obj);
   refresh();
 }
 
@@ -126,55 +114,89 @@ mapCanvas.addEventListener('click', (e) => {
   select(dev || null);
 });
 
-// ---------- Panel, top bar and modals ----------
+// ---------- Actions from buttons ----------
+
+function openMenu() {
+  writeSave();
+  saves = listSaves();
+  ui.canResume = started;
+  ui.confirmDelete = null;
+  ui.modal = 'start';
+}
 
 function act(name) {
   const [cmd, a, b] = name.split(':');
   const obj = selectedObject();
-  const jammer = () => state.devices.find((x) => x.id === Number(a) && x.kind === 'jammer');
+  const dev = () => state.devices.find((x) => x.id === Number(a));
+  const jammer = () => { const d = dev(); return d && d.kind === 'jammer' ? d : null; };
   switch (cmd) {
-    case 'continue': {
-      const loaded = save && deserialize(save.json);
-      if (!loaded) { note('Збереження не вдалося прочитати'); save = null; break; }
-      started = true; ui.modal = null; useState(loaded);
+    // main menu
+    case 'new-game': {
+      const g = newGame();
+      g.saveId = newSaveId();
+      started = true; ui.modal = null; useState(g); writeSave();
       break;
     }
-    case 'new-game':
-      started = true; ui.modal = null; useState(newGame()); writeSave();
+    case 'load': {
+      const g = loadGame(a);
+      if (!g) { saves = listSaves(); break; }
+      g.saveId = a;
+      started = true; ui.modal = null; useState(g);
       break;
+    }
+    case 'ask-del': ui.confirmDelete = a; break;
+    case 'del-save':
+      deleteSave(a);
+      if (state.saveId === a) { started = false; ui.canResume = false; }
+      ui.confirmDelete = null; saves = listSaves();
+      break;
+    case 'resume': if (started) ui.modal = null; break;
+    case 'menu': openMenu(); break;
     case 'reroll':
-      if (state.day === 1 && state.devices.length === 0) { useState(newGame()); writeSave(); }
+      if (state.day === 1 && state.devices.length === 0) {
+        const g = newGame(); g.saveId = state.saveId; useState(g); writeSave();
+      }
       break;
-    case 'begin-day': startDay(state); select(null); writeSave(); break;
+    // days
+    case 'primary':
+      if (state.phase === 'prep') { startDay(state); select(null); writeSave(); }
+      else if (state.phase === 'battle') ui.paused = !ui.paused;
+      break;
     case 'pick': addPick(state, a); break;
     case 'unpick': removePick(state, Number(a)); break;
     case 'next-day': if (nextDay(state)) { select(null); writeSave(); } break;
-    case 'pause': ui.paused = !ui.paused; break;
+    // view
     case 'speed': ui.speed = Number(a); break;
     case 'toggle-all': ui.showAll = !ui.showAll; break;
     case 'modal': ui.modal = a; break;
     case 'close-modal': if (ui.modal !== 'start') ui.modal = null; break;
+    // devices
     case 'place':
       if (state.phase === 'end') break;
       if (state.inventory[a] <= 0) { note(a === 'sensor' ? 'Немає засобів РТР у запасі' : 'Немає станцій РЕБ у запасі'); break; }
       ui.placing = a === 'sensor' ? { kind: 'sensor' } : { kind: 'jammer', band: b };
       break;
     case 'move': {
-      const dev = state.devices.find((d) => d.id === Number(a));
-      if (dev && state.phase === 'prep') ui.placing = { kind: dev.kind, band: dev.band, moveId: dev.id };
+      const d = dev();
+      if (d && state.phase === 'prep') ui.placing = { kind: d.kind, band: d.band, moveId: d.id };
+      break;
+    }
+    case 'delete': {
+      const d = dev();
+      if (d && deleteDevice(state, d)) { select(null); writeSave(); }
       break;
     }
     case 'cancel': ui.placing = null; break;
     case 'spawn':
       if (!spawnDrone(state)) note(`Максимум ${CFG.maxDrones} дрони одночасно`);
       break;
-    case 'assign': {
-      // Aim the jammer at the selected drone, switch it on, show its settings.
+    case 'open': {
+      // Show a jammer's settings under the drone, with its shadow on the map.
       const j = jammer();
-      if (j && obj) { j.target = obj.id; j.on = true; aimAt(j, obj); ui.activeJammer = j.id; }
+      if (j) { ui.activeJammer = j.id; showShadow(j); }
       break;
     }
-    case 'release': { const j = jammer(); if (j) j.target = null; break; }
+    case 'aimstep': { const d = dev(); if (d) setAimOffset(d, aimOffset(d) + Number(b)); break; }
     case 'fstep': {
       const j = jammer();
       if (j) { const r = jammerCentreRange(j.band); j.freq = Math.max(r.min, Math.min(r.max, j.freq + Number(b))); }
@@ -182,7 +204,7 @@ function act(name) {
     }
     case 'lora': { const j = jammer(); if (j) j.lora = b === 'U' ? 'U' : Number(b); break; }
     case 'pol': { const j = jammer(); if (j) setPolarization(j, b); break; }
-    case 'power': { const j = jammer(); if (j) j.on = !j.on; break; }
+    case 'power': { const j = jammer(); if (j && !j.broken) j.on = !j.on; break; }
   }
   refresh();
 }
@@ -195,31 +217,34 @@ for (const el of [panel, top, modal]) {
   });
 }
 
+// Sliders update state live; the panel is rebuilt when they are let go.
+const deg = (a) => `${Math.round((a + 360) % 360)}°`;
 panel.addEventListener('input', (e) => {
-  const what = e.target.dataset.act || '';
-  if (what.startsWith('freq:')) {
-    const j = state.devices.find((x) => x.id === Number(what.split(':')[1]));
-    if (!j) return;
-    j.freq = Number(e.target.value);
+  const [what, id] = (e.target.dataset.act || '').split(':');
+  const d = state.devices.find((x) => x.id === Number(id));
+  if (!d) return;
+  const v = Number(e.target.value);
+  if (what === 'freq') {
+    d.freq = v;
     const h = panel.querySelector('h3.fq');
-    if (h) h.textContent = `Центр ${j.freq} МГц · глушить ${j.freq - JAM_BW / 2}–${j.freq + JAM_BW / 2}`;
+    if (h) h.textContent = `Центр ${d.freq} МГц · глушить ${d.freq - JAM_BW / 2}–${d.freq + JAM_BW / 2}`;
     const win = panel.querySelector('.band .win');
-    const band = BANDS[j.band];
-    if (win) win.style.left = `${((j.freq - JAM_BW / 2 - band.from) / (band.to - band.from)) * 100}%`;
-    return;
+    const band = BANDS[d.band];
+    if (win) win.style.left = `${((d.freq - JAM_BW / 2 - band.from) / (band.to - band.from)) * 100}%`;
+  } else if (what === 'aim') {
+    setAimOffset(d, v);
+    const h = panel.querySelector('h3.aim');
+    if (h) h.firstChild.textContent = h.firstChild.textContent.replace(/\d+°/, deg(d.aim));
+  } else if (what === 'centre') {
+    setCentre(state, d, v);
+    const h = panel.querySelector('h3.centre');
+    if (h) h.textContent = h.textContent.replace(/\d+°$/, deg(d.azimuth));
   }
-  if (what !== 'azimuth') return;
-  const obj = selectedObject();
-  if (!obj) return;
-  obj.azimuth = Number(e.target.value);
-  if (obj.kind === 'jammer' && obj.target === null) obj.aim = obj.azimuth;
-  const h = panel.querySelector('h3.az');
-  if (h) h.textContent = h.textContent.replace(/\d+°/, `${obj.azimuth}°`);
 });
 panel.addEventListener('change', () => { refresh(); writeSave(); });
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); act('pause'); }
+  if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && state.phase === 'battle' && !ui.modal) { e.preventDefault(); act('primary'); }
   if (e.code === 'Escape') { if (ui.modal && ui.modal !== 'start') ui.modal = null; else ui.placing = null; refresh(); }
 });
 new ResizeObserver(() => renderer.resize()).observe(mapCanvas.parentElement);
@@ -272,7 +297,7 @@ function frame(now) {
   if (dirty && !sliding && !pointerDown) {
     setHtml(top, renderTop(state, ui));
     setHtml(panel, renderPanel(state, ui));
-    const m = renderModal(state, ui, save);
+    const m = renderModal(state, ui, saves);
     modal.hidden = !m;
     modal.classList.toggle('light', ui.modal === 'start');
     if (m) setHtml(modal, m);
