@@ -3,9 +3,8 @@
 // Storage can be missing or full; every call here survives that.
 import { serialize, deserialize } from './game.js';
 
-const INDEX_KEY = 'ewgame.saves.v2';
-const GAME_KEY = (id) => `ewgame.save.v2.${id}`;
-const OLD_KEY = 'ewgame.save.v1'; // the single save of earlier builds
+const INDEX_KEY = 'ewgame.saves.v3';
+const GAME_KEY = (id) => `ewgame.save.v3.${id}`;
 
 export function newSaveId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -19,24 +18,8 @@ function writeIndex(list) {
   try { localStorage.setItem(INDEX_KEY, JSON.stringify(list)); } catch { /* storage unavailable */ }
 }
 
-// Moves a save from earlier builds into the list, once.
-function migrate() {
-  try {
-    const old = localStorage.getItem(OLD_KEY);
-    if (!old) return;
-    const state = JSON.parse(old);
-    state.saveId ??= newSaveId();
-    localStorage.setItem(GAME_KEY(state.saveId), JSON.stringify(state));
-    const list = readIndex().filter((e) => e.id !== state.saveId);
-    list.push({ id: state.saveId, seed: state.seed, day: state.day, phase: state.phase, updated: Date.now() });
-    writeIndex(list);
-    localStorage.removeItem(OLD_KEY);
-  } catch { /* leave it */ }
-}
-
 // Saved games, most recently played first.
 export function listSaves() {
-  migrate();
   return readIndex().sort((a, b) => b.updated - a.updated);
 }
 

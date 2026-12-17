@@ -44,19 +44,42 @@ export function renderTop(state, ui) {
 
 // ---------- Device state ----------
 
-const STATE_TEXT = {
-  off: ['Налаштування', 'вимкнена, не глушить — налаштуйте й увімкніть'],
-  on: ['Працює', 'глушить'],
-  switching: ['Зміна поляризації', 'не глушить'],
-  broken: ['Несправна', 'не глушить'],
-};
+const STATE_TEXT = { off: 'Налаштування', on: 'Працює', switching: 'Зміна поляризації', broken: 'Несправна' };
 
 function stateBadge(j) {
   const st = jammerState(j);
-  const [title, sub] = STATE_TEXT[st];
   const extra = st === 'switching' ? ` · ${Math.ceil(j.polTimer)} с` : st === 'broken' ? ` · ремонт ${Math.ceil(j.repairLeft)} с` : '';
-  const heat = !j.broken && j.heat >= CFG.overheatWarn ? '<p class="alert">Перегрівається — ризик відмови. Вимкніть, щоб охолола.</p>' : '';
-  return `<div class="state ${st}"><b>${title}${extra}</b><span>${sub}</span></div>${heat}`;
+  const heat = !j.broken && j.heat >= CFG.overheatWarn ? '<p class="alert">Перегрівається — ризик відмови</p>' : '';
+  return `<div class="state ${st}"><b>${STATE_TEXT[st]}${extra}</b></div>${heat}`;
+}
+
+// ---------- Dial: the 180° range on a 360° circle ----------
+
+const DIAL = 168, C = DIAL / 2;
+const pt = (a, r) => {
+  const t = (a * Math.PI) / 180;
+  return `${(C + r * Math.sin(t)).toFixed(1)} ${(C - r * Math.cos(t)).toFixed(1)}`;
+};
+
+// Inner SVG of the dial; main.js redraws it while the player drags.
+export function dialInner(dev, editable) {
+  const az = dev.azimuth, aim = dev.aim, R = 70;
+  const beamHalf = dev.kind === 'jammer' ? CFG.beamHalf : CFG.sensorHalf;
+  const colour = dev.kind === 'jammer' ? (dev.band === 'high' ? '#ff5a00' : '#f5c400') : '#5ec8f2';
+  const marks = [['Пн', 0], ['Сх', 90], ['Пд', 180], ['Зх', 270]]
+    .map(([t, a]) => `<text x="${pt(a, 52).split(' ')[0]}" y="${+pt(a, 52).split(' ')[1] + 4}" text-anchor="middle">${t}</text>`).join('');
+  return `
+    <circle cx="${C}" cy="${C}" r="${R}" class="ring"></circle>
+    <path d="M ${pt(az - 90, R)} A ${R} ${R} 0 0 1 ${pt(az, R)} A ${R} ${R} 0 0 1 ${pt(az + 90, R)}" class="range"></path>
+    <path d="M ${C} ${C} L ${pt(aim - beamHalf, 62)} A 62 62 0 0 1 ${pt(aim + beamHalf, 62)} Z" fill="${colour}" fill-opacity="0.35" stroke="${colour}"></path>
+    ${marks}
+    <line x1="${C}" y1="${C}" x2="${pt(az, R).split(' ')[0]}" y2="${pt(az, R).split(' ')[1]}" class="centre-line"></line>
+    ${editable ? `<circle cx="${pt(az, R).split(' ')[0]}" cy="${pt(az, R).split(' ')[1]}" r="9" class="handle"></circle>` : ''}`;
+}
+
+function dial(dev, editable) {
+  return `<svg class="dial${editable ? ' edit' : ''}" data-dial="${dev.id}" width="${DIAL}" height="${DIAL}" viewBox="0 0 ${DIAL} ${DIAL}"
+    role="img" aria-label="Діапазон 180°, центр ${deg(dev.azimuth)}">${dialInner(dev, editable)}</svg>`;
 }
 
 // Turning within ±90° of the central direction. Allowed in every phase.
@@ -70,17 +93,23 @@ function aimBlock(dev) {
   `;
 }
 
-// Central direction, moving and deleting: only while preparing a day.
+// The 180° range (dial), moving and deleting. Changeable only while
+// preparing a day; during a day the dial only shows it.
 function placementBlock(state, dev) {
-  if (state.phase !== 'prep') return '<p class="hint">Центр діапазону, переміщення й видалення — лише між добами.</p>';
+  const prep = state.phase === 'prep';
+  const range = dev.omni ? '' : `
+    <h3 class="centre">Центр діапазону 180° · ${deg(dev.azimuth)}</h3>
+    <div class="dial-row">${dial(dev, prep)}
+      <p class="${prep ? 'warn' : 'hint'}">${prep
+        ? 'Потягніть по колу, щоб обрати центр. Під час доби діапазон 180° змінити не можна.'
+        : 'Діапазон 180° зафіксовано до кінця доби.'}</p></div>`;
   return `
     <div class="divider"></div>
-    <h3 class="centre">Центр діапазону 180° · ${deg(dev.azimuth)}</h3>
-    <input type="range" min="0" max="359" step="1" value="${Math.round(dev.azimuth)}" data-act="centre:${dev.id}" aria-label="Центр діапазону">
-    <div class="grid g2 gap-top">
+    ${range}
+    ${prep ? `<div class="grid g2 gap-top">
       ${btn('Перемістити', `move:${dev.id}`, false, 'big ghost')}
-      ${btn('Видалити в запас', `delete:${dev.id}`, false, 'big ghost')}
-    </div>
+      ${btn('Видалити в запас', `delete:${dev.id}`, false, 'big danger')}
+    </div>` : ''}
   `;
 }
 
@@ -94,6 +123,7 @@ function jammerControls(state, j, withPlacement) {
   return `
     <h2><i class="sw ${j.band}"></i>${j.name} · ${bandRange(j.band)} МГц</h2>
     ${stateBadge(j)}
+    ${withPlacement && state.phase === 'prep' ? placementBlock(state, j) : ''}
     <h3 class="fq">Центр ${j.freq} МГц · глушить ${j.freq - JAM_BW / 2}–${j.freq + JAM_BW / 2}</h3>
     <div class="band"><div class="win ${j.band}" style="left:${left}%;width:${(JAM_BW / span) * 100}%"></div></div>
     <div class="band-ends"><span>${band.from}</span><span>${band.to}</span></div>
@@ -106,17 +136,19 @@ function jammerControls(state, j, withPlacement) {
     ${j.polTimer > 0 ? `<div class="switch"><div class="bar"><div style="width:${(1 - j.polTimer / CFG.polSwitch) * 100}%"></div></div><span>Зміна на ${j.polTarget} · ${Math.ceil(j.polTimer)} с</span></div>` : ''}
     ${aimBlock(j)}
     ${st === 'broken' ? '' : btn(j.on ? 'Вимкнути' : 'Увімкнути', `power:${j.id}`, !j.on, 'big power')}
-    ${withPlacement ? placementBlock(state, j) : ''}
+    ${withPlacement && state.phase !== 'prep' ? placementBlock(state, j) : ''}
   `;
 }
 
 function sensorPanel(state, s) {
+  const kind = s.omni ? `круговий · 360°, ${CFG.omniRange} км` : `спрямований · ${CFG.sensorHalf * 2}°, ${CFG.sensorRange} км`;
   return `
     <h2><i class="sw sensor"></i>${s.name} · ${SENSOR_RANGE} МГц</h2>
-    <div class="state on"><b>Працює</b><span>ловить відеоканали в секторі</span></div>
-    <p class="hint">Сектор ${CFG.sensorHalf * 2}°, дальність ${CFG.sensorRange} км. Пагорби закривають огляд.</p>
-    ${aimBlock(s)}
-    ${placementBlock(state, s)}
+    <p class="hint">${kind}</p>
+    <div class="state on"><b>Працює</b></div>
+    ${state.phase === 'prep' ? placementBlock(state, s) : ''}
+    ${s.omni ? '' : aimBlock(s)}
+    ${state.phase !== 'prep' ? placementBlock(state, s) : ''}
   `;
 }
 
@@ -182,7 +214,7 @@ export function renderPanel(state, ui) {
   let body = '';
   if (ui.placing) {
     const what = ui.placing.moveId ? 'засіб на нове місце'
-      : ui.placing.kind === 'sensor' ? `засіб РТР ${SENSOR_RANGE} МГц` : `станцію РЕБ ${bandRange(ui.placing.band)} МГц`;
+      : ui.placing.kind === 'sensor' ? `${ui.placing.omni ? 'круговий' : 'спрямований'} засіб РТР` : `станцію РЕБ ${bandRange(ui.placing.band)} МГц`;
     body = `<p class="hint strong">Клацніть на карті, щоб розмістити ${what}. Ставити можна лише в лісі або лісосмузі — їх підсвічено зеленим. Вище місце бачить далі. Засіб стане обличчям до ворожої лінії.</p>${btn('Скасувати', 'cancel')}`;
   } else if (obj && sel.kind === 'drone') body = dronePanel(state, ui, obj);
   else if (obj && obj.kind === 'jammer') body = jammerControls(state, obj, true);
@@ -192,17 +224,24 @@ export function renderPanel(state, ui) {
 
   const inv = state.inventory;
   const s = state.stats;
+  const placing = (kind, variant) => ui.placing && !ui.placing.moveId && ui.placing.kind === kind
+    && (kind === 'jammer' ? ui.placing.band === variant : !!ui.placing.omni === (variant === 'omni'));
   return `
-    <p class="stock">У запасі: РЕБ <b>${inv.jammer}</b> · РТР <b>${inv.sensor}</b></p>
-    <div class="tools">
-      ${btn('+ РЕБ 200–900', 'place:jammer:low', ui.placing?.band === 'low' && !ui.placing.moveId, inv.jammer ? '' : 'empty')}
-      ${btn('+ РЕБ 2200–2600', 'place:jammer:high', ui.placing?.band === 'high' && !ui.placing.moveId, inv.jammer ? '' : 'empty')}
-      ${btn(`+ РТР ${SENSOR_RANGE}`, 'place:sensor', ui.placing?.kind === 'sensor' && !ui.placing.moveId, inv.sensor ? '' : 'empty')}
-      ${ui.showAll && state.phase === 'battle' ? btn('Запустити дрон', 'spawn') : ''}
+    ${ui.toast ? `<p class="alert">${esc(ui.toast)}</p>` : ''}
+    <div class="groups">
+      <div class="group">
+        <h3>РЕБ · у запасі <b>${inv.jammer}</b></h3>
+        ${btn('<i class="sw low"></i>+ 200–900 МГц', 'place:jammer:low', placing('jammer', 'low'), inv.jammer ? 'add' : 'add empty')}
+        ${btn('<i class="sw high"></i>+ 2200–2600 МГц', 'place:jammer:high', placing('jammer', 'high'), inv.jammer ? 'add' : 'add empty')}
+      </div>
+      <div class="group">
+        <h3>РТР · у запасі <b>${inv.sensor}</b></h3>
+        ${btn(`<i class="sw sensor"></i>+ Спрямований · ${CFG.sensorHalf * 2}°, ${CFG.sensorRange} км`, 'place:sensor:dir', placing('sensor', 'dir'), inv.sensor ? 'add' : 'add empty')}
+        ${btn(`<i class="sw sensor round"></i>+ Круговий · 360°, ${CFG.omniRange} км`, 'place:sensor:omni', placing('sensor', 'omni'), inv.sensor ? 'add' : 'add empty')}
+      </div>
+      ${ui.showAll && state.phase === 'battle' ? btn('Запустити дрон', 'spawn', false, 'add') : ''}
     </div>
     <div class="body">${body}</div>
-    <h3>Події</h3>
-    <ul class="events">${state.events.map((e) => `<li><span class="mono">${fmtTime(e.t)}</span> ${esc(e.text)}</li>`).join('') || '<li>—</li>'}</ul>
     ${state.phase === 'battle' ? `<p class="stats">Запущено ${s.launched} · виявлено ${s.detected} · подавлено ${s.jammed} · влучань ${s.hits} (невиявлених ${s.undetectedHits})</p>` : ''}
   `;
 }
@@ -277,9 +316,4 @@ export function renderModal(state, ui, saves) {
   }
   if (state.phase === 'end') return endScreen(state);
   return '';
-}
-
-function fmtTime(t) {
-  const m = Math.floor(t / 60), sec = Math.floor(t % 60);
-  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }

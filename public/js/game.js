@@ -55,7 +55,7 @@ export function wingShare(day) {
 export function newGame(seed = Math.floor(Math.random() * 1e9)) {
   generateMap(seed);
   return {
-    version: 1,
+    version: 3,
     seed,
     day: 1,
     phase: 'prep',
@@ -63,7 +63,6 @@ export function newGame(seed = Math.floor(Math.random() * 1e9)) {
     nextId: 1,
     devices: [],
     drones: [],
-    events: [],
     videoLog: [],         // { vtx, freq, lora, pol, day }
     rfmdTable: makeRfmdTable(),
     inventory: { jammer: CFG.startJammers, sensor: CFG.startSensors },
@@ -76,11 +75,6 @@ export function newGame(seed = Math.floor(Math.random() * 1e9)) {
 
 function emptyStats() {
   return { launched: 0, detected: 0, jammed: 0, hits: 0, undetectedHits: 0 };
-}
-
-function log(state, text) {
-  state.events.unshift({ t: state.t, text });
-  state.events.length = Math.min(state.events.length, 8);
 }
 
 export function countDevices(state, kind) {
@@ -96,7 +90,6 @@ export function startDay(state) {
   state.drones = [];
   state.stats = emptyStats();
   state.plan = { total: dronesForDay(state.day), launched: 0, nextIn: 10 };
-  log(state, `Доба ${state.day} почалась: очікується ${state.plan.total} дронів`);
 }
 
 function endDay(state) {
@@ -106,7 +99,6 @@ function endDay(state) {
     if (j.kind !== 'jammer') continue;
     j.broken = false; j.repairLeft = 0; j.heat = 0;
   }
-  log(state, `Доба ${state.day} завершена`);
 }
 
 // How many more of a kind can still be added under the total limit.
@@ -139,14 +131,12 @@ export function nextDay(state) {
   state.phase = 'prep';
   state.drones = [];
   state.rfmdTable = makeRfmdTable();
-  log(state, `Доба ${state.day}: підготовка`);
   return true;
 }
 
 // ---------- Devices ----------
 
 function nextName(state, kind) {
-  state.counters ??= { jammer: 0, sensor: 0 };
   const n = ++state.counters[kind];
   return `${kind === 'jammer' ? 'РЕБ' : 'РТР'}-${String(n).padStart(2, '0')}`;
 }
@@ -165,16 +155,15 @@ export function addJammer(state, x, y, band, azimuth) {
     heat: 0, broken: false, repairLeft: 0, shadow: null,
   };
   state.devices.push(j);
-  log(state, `${j.name} розміщено`);
   return j;
 }
 
-export function addSensor(state, x, y, azimuth) {
+// A sensor is directional (60°, 20 km, turned by hand) or omni (360°, 10 km).
+export function addSensor(state, x, y, azimuth, omni = false) {
   if (state.inventory.sensor <= 0) return null;
   state.inventory.sensor--;
-  const s = { id: state.nextId++, kind: 'sensor', name: nextName(state, 'sensor'), x, y, azimuth, aim: azimuth };
+  const s = { id: state.nextId++, kind: 'sensor', omni, name: nextName(state, 'sensor'), x, y, azimuth, aim: azimuth };
   state.devices.push(s);
-  log(state, `${s.name} розміщено`);
   return s;
 }
 
@@ -183,7 +172,6 @@ export function moveDevice(state, dev, x, y, azimuth) {
   if (state.phase !== 'prep') return false;
   dev.x = x; dev.y = y; dev.azimuth = azimuth; dev.aim = azimuth;
   if (dev.kind === 'jammer') dev.shadow = null;
-  log(state, `${dev.name} переміщено`);
   return true;
 }
 
@@ -191,7 +179,6 @@ export function deleteDevice(state, dev) {
   if (state.phase !== 'prep') return false;
   state.devices = state.devices.filter((d) => d !== dev);
   state.inventory[dev.kind]++;
-  log(state, `${dev.name} повернуто в запас`);
   return true;
 }
 
@@ -302,7 +289,6 @@ function strike(state, d) {
   d.endT = state.t;
   state.stats.hits++;
   if (!d.everDetected) state.stats.undetectedHits++;
-  log(state, d.everDetected ? `Влучання: VTX ${d.vtx} біля ${d.town.name}` : `Невиявлене влучання біля ${d.town.name}`);
 }
 
 function updateDetection(state, d) {
@@ -310,8 +296,8 @@ function updateDetection(state, d) {
   for (const s of state.devices) {
     if (s.kind !== 'sensor') continue;
     const dist = Math.hypot(d.x - s.x, d.y - s.y);
-    if (dist > CFG.sensorRange) continue;
-    if (Math.abs(angleDiff(s.aim ?? s.azimuth, bearing(s.x, s.y, d.x, d.y))) > CFG.sensorHalf) continue;
+    if (dist > (s.omni ? CFG.omniRange : CFG.sensorRange)) continue;
+    if (!s.omni && Math.abs(angleDiff(s.aim, bearing(s.x, s.y, d.x, d.y))) > CFG.sensorHalf) continue;
     if (!lineOfSight(s.x, s.y, CFG.antennaHeight, d.x, d.y, d.alt)) continue;
     d.detected = true;
     break;
@@ -320,7 +306,6 @@ function updateDetection(state, d) {
     d.shownX = d.x; d.shownY = d.y; // first contact shows at once
     d.everDetected = true;
     state.stats.detected++;
-    log(state, `Виявлено VTX ${d.vtx}${d.type === 'wing' ? ' · крило' : ''}`);
   }
 }
 
@@ -360,7 +345,6 @@ function suppress(state, d) {
     ? { vtx: d.vtx, freq: used.freq, lora: used.lora, pol: used.pol, day: state.day }
     : { vtx: d.vtx, freq: d.freq, lora: d.lora, pol: d.pol, day: state.day };
   state.videoLog = [entry, ...state.videoLog.filter((e) => e.vtx !== d.vtx)];
-  log(state, `VTX ${d.vtx} подавлено`);
 }
 
 export function flyingCount(state) {
@@ -382,7 +366,7 @@ function updateHeat(state, j) {
   if (j.broken) {
     j.repairLeft -= CFG.tick;
     j.heat = Math.max(0, j.heat - CFG.heatLoss * CFG.tick);
-    if (j.repairLeft <= 0) { j.broken = false; j.repairLeft = 0; log(state, `${j.name} відремонтовано`); }
+    if (j.repairLeft <= 0) { j.broken = false; j.repairLeft = 0; }
     return;
   }
   j.heat = j.on ? Math.min(100, j.heat + CFG.heatGain * CFG.tick) : Math.max(0, j.heat - CFG.heatLoss * CFG.tick);
@@ -391,7 +375,6 @@ function updateHeat(state, j) {
   if (Math.random() < (perMin / 100) * (CFG.tick / 60)) {
     j.broken = true;
     j.repairLeft = CFG.repairTime;
-    log(state, `${j.name} відмовила — ремонт ${CFG.repairTime} с`);
   }
 }
 
@@ -477,17 +460,10 @@ export function serialize(state) {
 
 export function deserialize(json) {
   const state = JSON.parse(json);
-  if (!state || state.version !== 1) return null;
+  if (!state || state.version !== 3) return null;
   generateMap(state.seed);
   // Drones point at their town by name, so restore the shared objects.
   for (const d of state.drones) d.town = TOWNS.find((t) => t.name === d.town.name) || d.town;
-  for (const dev of state.devices) {
-    if (dev.kind === 'jammer') { dev.shadow = null; delete dev.target; }
-    dev.aim ??= dev.azimuth;
-  }
-  state.counters ??= {
-    jammer: state.devices.filter((d) => d.kind === 'jammer').length,
-    sensor: state.devices.filter((d) => d.kind === 'sensor').length,
-  };
+  for (const dev of state.devices) if (dev.kind === 'jammer') dev.shadow = null;
   return state;
 }

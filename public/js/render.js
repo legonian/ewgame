@@ -172,12 +172,20 @@ export class MapRenderer {
 
   drawSensorSector(s, ui) {
     const { ctx } = this;
+    if (s.omni) {
+      const [ox, oy] = this.px(s.x, s.y);
+      ctx.beginPath(); ctx.arc(ox, oy, CFG.omniRange * this.scale, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(94,200,242,0.10)'; ctx.fill();
+      ctx.setLineDash([8, 6]); ctx.strokeStyle = COLORS.sensor;
+      ctx.lineWidth = ui.selected?.id === s.id ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([]);
+      return;
+    }
     // ±90° turning range around the central direction
     const [sx, sy] = this.px(s.x, s.y);
     ctx.setLineDash([5, 4]); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(sx, sy, 2.2 * this.scale, rad(s.azimuth - CFG.rotLimit), rad(s.azimuth + CFG.rotLimit)); ctx.stroke();
     ctx.setLineDash([]);
-    this.wedge(s.x, s.y, s.aim ?? s.azimuth, CFG.sensorHalf, CFG.sensorRange);
+    this.wedge(s.x, s.y, s.aim, CFG.sensorHalf, CFG.sensorRange);
     ctx.fillStyle = 'rgba(94,200,242,0.12)'; ctx.fill();
     ctx.setLineDash([8, 6]); ctx.strokeStyle = COLORS.sensor;
     ctx.lineWidth = ui.selected?.id === s.id ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([]);
@@ -229,6 +237,7 @@ export class MapRenderer {
       ctx.fillStyle = COLORS.sand; ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = COLORS.sensor; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+      if (d.omni) { ctx.strokeStyle = COLORS.sensor; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.stroke(); }
       chip(ctx, d.name, x + 13, y + 18, COLORS.sensor, COLORS.ink);
     }
     if (sel) { ctx.strokeStyle = COLORS.bone; ctx.lineWidth = 2; ctx.strokeRect(x - 15, y - 15, 30, 30); }

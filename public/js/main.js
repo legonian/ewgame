@@ -8,7 +8,7 @@ import {
 import { snapToForest, nearestEnemyPoint } from './terrain.js';
 import { listSaves, saveGame, loadGame, deleteSave, newSaveId } from './saves.js';
 import { MapRenderer, drawCamera } from './render.js';
-import { renderTop, renderPanel, renderModal } from './ui.js';
+import { renderTop, renderPanel, renderModal, dialInner } from './ui.js';
 
 // ---------- State ----------
 
@@ -65,8 +65,10 @@ function select(obj) {
   refresh();
 }
 
+// A short message at the top of the panel, gone after a few seconds.
 function note(text) {
-  state.events.unshift({ t: state.t, text });
+  ui.toast = text;
+  ui.toastUntil = performance.now() + 3500;
   refresh();
 }
 
@@ -100,7 +102,9 @@ mapCanvas.addEventListener('click', (e) => {
       dev = state.devices.find((d) => d.id === ui.placing.moveId);
       if (dev) moveDevice(state, dev, spot.x, spot.y, az);
     } else {
-      dev = ui.placing.kind === 'sensor' ? addSensor(state, spot.x, spot.y, az) : addJammer(state, spot.x, spot.y, ui.placing.band, az);
+      dev = ui.placing.kind === 'sensor'
+        ? addSensor(state, spot.x, spot.y, az, ui.placing.omni)
+        : addJammer(state, spot.x, spot.y, ui.placing.band, az);
     }
     ui.placing = null; ui.snap = null;
     if (dev) select(dev);
@@ -174,11 +178,12 @@ function act(name) {
     case 'place':
       if (state.phase === 'end') break;
       if (state.inventory[a] <= 0) { note(a === 'sensor' ? 'Немає засобів РТР у запасі' : 'Немає станцій РЕБ у запасі'); break; }
-      ui.placing = a === 'sensor' ? { kind: 'sensor' } : { kind: 'jammer', band: b };
+      select(null); // placing a new device clears the current selection
+      ui.placing = a === 'sensor' ? { kind: 'sensor', omni: b === 'omni' } : { kind: 'jammer', band: b };
       break;
     case 'move': {
       const d = dev();
-      if (d && state.phase === 'prep') ui.placing = { kind: d.kind, band: d.band, moveId: d.id };
+      if (d && state.phase === 'prep') ui.placing = { kind: d.kind, band: d.band, omni: d.omni, moveId: d.id };
       break;
     }
     case 'delete': {
@@ -213,7 +218,7 @@ for (const el of [panel, top, modal]) {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (b && b.tagName === 'BUTTON' && !b.disabled) act(b.dataset.act);
-    else if (e.target === modal) act('close-modal');
+    else if (e.target === modal) act(ui.modal === 'start' ? 'resume' : 'close-modal'); // click outside closes
   });
 }
 
@@ -242,6 +247,29 @@ panel.addEventListener('input', (e) => {
   }
 });
 panel.addEventListener('change', () => { refresh(); writeSave(); });
+
+// The dial: drag around the circle to pick the centre of the 180° range.
+let dialDrag = null;
+function dialAngle(svg, e) {
+  const r = svg.getBoundingClientRect();
+  return bearing(r.left + r.width / 2, r.top + r.height / 2, e.clientX, e.clientY);
+}
+function dialMove(e) {
+  const d = state.devices.find((x) => x.id === dialDrag.id);
+  if (!d || !setCentre(state, d, Math.round(dialAngle(dialDrag.svg, e)))) return;
+  dialDrag.svg.innerHTML = dialInner(d, true);
+  const h = panel.querySelector('h3.centre');
+  if (h) h.textContent = h.textContent.replace(/\d+°$/, deg(d.azimuth));
+}
+panel.addEventListener('pointerdown', (e) => {
+  const svg = e.target.closest('svg.dial.edit');
+  if (!svg) return;
+  dialDrag = { svg, id: Number(svg.dataset.dial) };
+  svg.setPointerCapture(e.pointerId);
+  dialMove(e);
+});
+panel.addEventListener('pointermove', (e) => { if (dialDrag) dialMove(e); });
+panel.addEventListener('pointerup', () => { if (dialDrag) { dialDrag = null; refresh(); writeSave(); } });
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && state.phase === 'battle' && !ui.modal) { e.preventDefault(); act('primary'); }
@@ -283,6 +311,7 @@ function frame(now) {
   if (state.phase !== lastPhase) { lastPhase = state.phase; ui.placing = null; dirty = true; writeSave(); }
   if (now - savedAt > 5000) { savedAt = now; writeSave(); }
 
+  if (ui.toast && now > ui.toastUntil) { ui.toast = null; dirty = true; }
   const obj = selectedObject();
   if (ui.selected && !obj) { ui.selected = null; dirty = true; }
   renderer.draw(state, alpha, ui);

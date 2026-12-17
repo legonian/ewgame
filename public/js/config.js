@@ -23,6 +23,7 @@ export const CFG = {
   // Sensor
   sensorRange: 20,       // km
   sensorHalf: 30,        // degrees (sector is 60° wide)
+  omniRange: 10,         // km, omni-directional sensor (360°)
   // Drone
   quadSpeedKmh: 60,
   speedMult: 4,

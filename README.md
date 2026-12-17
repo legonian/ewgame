@@ -25,13 +25,15 @@ branch publishes it again, with no build command.
 
 1. **Main menu:** *Нова гра* generates a new map (5–7 towns, forests, an enemy line along
    the top). Saved maps are listed with their day and when you last played; *Продовжити*
-   loads one, *Видалити* (press twice) removes it. *Меню* in the top bar brings you back here.
+   loads one, *Видалити* (press twice) removes it. *Меню* in the top bar brings you back here; click outside the menu to return to the game.
    Before placing anything on day 1, *Інша карта* rolls a different map.
-2. **Prepare:** you start with 3 jammers and 2 sensors in stock. Press **+ РЕБ 200–900**
-   (yellow), **+ РЕБ 2200–2600** (orange) or **+ РТР 1000–6000** (light blue) and click the
-   map. Devices go only into woods and tree lines (highlighted green while placing), and the
-   map shows heights. A new device faces the enemy line: that is the centre of its 180° range.
-   Between days you can change that centre, move a device, or send it back to stock.
+2. **Prepare:** you start with 3 jammers and 2 sensors in stock. The panel lists them in two
+   groups: **РЕБ** — 200–900 MHz (yellow) or 2200–2600 MHz (orange) — and **РТР** — directional
+   (60°, 20 km, turned by hand) or omni (360°, 10 km). Pick one and click the map. Devices go
+   only into woods and tree lines (highlighted green while placing), and the map shows heights.
+   A new device faces the enemy line: that is the centre of its 180° range. Drag around the
+   dial to change it — only between days; during a day the dial is locked. Between days you
+   can also move a device or send it back to stock (red button).
    Then press **Почати добу** at the top — the same button becomes *Пауза* / *Продовжити*.
 3. **Battle:** day 1 has 4 drones, and each day adds 2; at most 3 fly at once. Most come from
    behind the enemy line on top, about 1 in 6 from the upper part of the left or right edge,
@@ -42,8 +44,8 @@ branch publishes it again, with no build command.
    frequency (80 MHz window over the drone's 40 MHz channel), LoRa, polarization (10 s to
    change), and the beam direction within ±90° of its centre. Then press **Увімкнути**.
    A quad falls 2 s after LQ hits 0%; a wing flies on and goes down only after 15 s at 0%.
-5. **Device states:** a jammer shows *Налаштування* (switched off, being set up — hollow icon on
-   the map), *Працює* (jamming — solid icon), *Зміна поляризації* or *Несправна*. While on it
+5. **Device states:** a jammer shows *Налаштування* (switched off — hollow icon on the map),
+   *Працює* (jamming — solid icon), *Зміна поляризації* or *Несправна*. While on it
    heats up; a hot jammer fails more often, then repairs itself in 60 s. Switch idle jammers off.
 6. **End of day:** once every drone is jammed or has hit, the stats screen shows detected,
    jammed, hits, undetected hits and effectiveness. Pick 3 new devices (up to 40 jammers and
@@ -55,11 +57,11 @@ table and the channel log open full-screen. Space pauses; Esc closes pop-ups or 
 ## Testing helpers
 
 - **Усі: так** shows undetected drones faded, plus each drone's real settings and jamming margin in its panel. During a day it also adds a **Запустити дрон** button for an extra drone.
-- Saves live in the browser's local storage under `ewgame.saves.v2` (the list) and `ewgame.save.v2.<id>`.
+- Saves live in the browser's local storage under `ewgame.saves.v3` (the list) and `ewgame.save.v3.<id>`. Saves from earlier builds are not loaded.
 - **×5 / ×20** speed the clock up.
 - `window.__ew` in the browser console is the live game state.
 - `node tools/radio_test.mjs` checks the radio maths against the tuning sheet's LQ tests.
-- `node tools/sim_test.mjs` checks the rules headless: jammed and unjammed quads, wings, a whole day, picks, heat and failures, save/load, radio shadow, manual turning, delete, where drones take off.
+- `node tools/sim_test.mjs` checks the rules headless: jammed and unjammed quads, wings, a whole day, picks, heat and failures, save/load, radio shadow, manual turning, delete, where drones take off, omni sensors.
 
 ## Files
 

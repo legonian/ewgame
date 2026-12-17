@@ -5,7 +5,7 @@ import {
   addPick, picksDone, dronesForDay, serialize, deserialize,
   deleteDevice, setAimOffset, aimOffset, setCentre, jammerState,
 } from '../public/js/game.js';
-import { TOWNS, randomTakeoff, ENEMY_LINE } from '../public/js/terrain.js';
+import { TOWNS, randomTakeoff, ENEMY_LINE, snapToForest } from '../public/js/terrain.js';
 
 let failed = 0;
 const check = (name, ok, info = '') => {
@@ -78,8 +78,9 @@ const hj = addJammer(h, 20, 20, 'low', 0);
 hj.on = true;
 startDay(h); h.plan.total = 999; h.plan.nextIn = 1e9;
 let broke = 0;
-for (let i = 0; i < 12000; i++) { const was = hj.broken; tick(h); if (!was && hj.broken) broke++; }
-check('jammer heats to 100%', hj.heat >= 99 || hj.broken, `heat ${hj.heat}`);
+let maxHeat = 0;
+for (let i = 0; i < 12000; i++) { const was = hj.broken; tick(h); maxHeat = Math.max(maxHeat, hj.heat); if (!was && hj.broken) broke++; }
+check('jammer heats to 100%', maxHeat >= 99, `max heat ${maxHeat}`);
 check('hot jammer fails sometimes', broke > 0, `${broke} failures in 12000 s`);
 
 // Save and load round trip
@@ -116,5 +117,17 @@ for (let i = 0; i < 6000; i++) { const p = randomTakeoff(); if (p.y > 25) bottom
 check('no take-offs from the bottom', bottom === 0);
 check('about 1 in 6 from the sides', side / 6000 > 0.1 && side / 6000 < 0.25, `${Math.round((side / 6000) * 100)}%`);
 check('enemy line runs along the top', ENEMY_LINE.every((p) => p.y < 3));
+
+// Omni sensor: sees all around, 10 km
+const o = newGame(21);
+startDay(o); o.plan.total = 1; o.plan.nextIn = 1e9;
+const od = spawnDrone(o);
+const os = addSensor(o, od.x, Math.min(39, od.y + 6), 0, true);
+od.goal = { x: od.x, y: od.y }; // hover
+tick(o);
+check('omni sensor detects a drone behind it within 10 km', od.detected === true && os.omni);
+os.y = Math.min(39.9, od.y + 15);
+tick(o);
+check('omni sensor misses a drone 15 km away', od.detected === false);
 
 process.exit(failed ? 1 : 0);
