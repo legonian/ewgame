@@ -1,6 +1,6 @@
 // Draws the tactical map and the drone camera on canvases.
 import { CFG } from './config.js';
-import { paintGround, paintHeights, paintForest, groundAt, HEIGHT_RANGE, TOWNS, ROADS, RIVER, ENEMY_LINE, ENEMY_AREA } from './terrain.js';
+import { paintGround, paintHeights, paintForest, groundAt, HEIGHT_RANGE, TOWNS, ROADS, RIVER, ENEMY_LINE, ENEMY_AREA, nearestEnemyPoint } from './terrain.js';
 
 export const COLORS = {
   ink: '#1a1a14', sand: '#e8dcb8', bone: '#f6f1e2', muted: '#b3a785',
@@ -288,6 +288,19 @@ export class MapRenderer {
       return;
     }
     const [x, y] = this.px(ui.snap.x, ui.snap.y);
+    // Preview what the new sensor will cover: a 10 km circle, or a 60° cone toward the enemy.
+    if (ui.placing.kind === 'sensor') {
+      ctx.setLineDash([8, 6]); ctx.strokeStyle = COLORS.sensor; ctx.lineWidth = 1.5;
+      ctx.fillStyle = 'rgba(94,200,242,0.10)';
+      if (ui.placing.omni) {
+        ctx.beginPath(); ctx.arc(x, y, CFG.omniRange * this.scale, 0, Math.PI * 2);
+      } else {
+        const e = nearestEnemyPoint(ui.snap.x, ui.snap.y);
+        const az = (Math.atan2(e.x - ui.snap.x, -(e.y - ui.snap.y)) * 180) / Math.PI;
+        this.wedge(ui.snap.x, ui.snap.y, az, CFG.sensorHalf, CFG.sensorRange);
+      }
+      ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    }
     ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
     if (ui.placing.kind === 'jammer') {
       ctx.fillStyle = bandColor(ui.placing.band);
@@ -370,3 +383,6 @@ function overlay(ctx, d, W, H) {
   ctx.fillStyle = COLORS.accent; ctx.fillRect(W - w - 8, H - 32, w, 24);
   ctx.fillStyle = COLORS.ink; ctx.fillText(text, W - w - 2, H - 14);
 }
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';

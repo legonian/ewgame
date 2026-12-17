@@ -21,6 +21,8 @@ The game is only the files in `public/`; the Go server just hands them out. The 
 version runs on Cloudflare Pages, connected to the GitHub repo: every push to the main
 branch publishes it again, with no build command.
 
+**Before each push:** run `node tools/stamp.mjs`. It writes one build number into every JS file, `index.html` and `style.css`. The menu shows it as «Збірка …». If the browser ever loads files from two different builds, a red bar appears at the top; press Ctrl+Shift+R. `public/_headers` tells Cloudflare not to let browsers keep old copies.
+
 ## How to play
 
 1. **Main menu:** *Нова гра* generates a new map (5–7 towns, forests, an enemy line along
@@ -76,6 +78,8 @@ table and the channel log open full-screen. Space pauses; Esc closes pop-ups or 
 | `public/js/ui.js` | Top bar and side panel |
 | `public/js/saves.js` | Several saved maps in local storage |
 | `public/js/main.js` | Main menu, loop, input, wiring |
+| `public/_headers` | Cloudflare Pages: browsers re-check files on every load |
+| `tools/stamp.mjs` | Sets the build number in all files |
 
 ## Not in this build yet
 

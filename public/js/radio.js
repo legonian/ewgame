@@ -73,3 +73,6 @@ export function computeLQ(S, jammerPowers) {
   const margin = J - S;
   return { lq: lqFromMargin(margin), margin, J };
 }
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';

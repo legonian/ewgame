@@ -143,7 +143,7 @@ function jammerControls(state, j, withPlacement) {
 function sensorPanel(state, s) {
   const kind = s.omni ? `круговий · 360°, ${CFG.omniRange} км` : `спрямований · ${CFG.sensorHalf * 2}°, ${CFG.sensorRange} км`;
   return `
-    <h2><i class="sw sensor"></i>${s.name} · ${SENSOR_RANGE} МГц</h2>
+    <h2><i class="sw sensor${s.omni ? ' round' : ''}"></i>${s.name} · ${SENSOR_RANGE} МГц</h2>
     <p class="hint">${kind}</p>
     <div class="state on"><b>Працює</b></div>
     ${state.phase === 'prep' ? placementBlock(state, s) : ''}
@@ -269,6 +269,7 @@ function startScreen(saves, ui) {
     ${btn('Нова гра · нова карта', 'new-game', !saves.length, 'big')}
     ${saves.length ? `<h3>Збережені карти</h3><div class="saves">${rows}</div>` : ''}
     ${ui.canResume ? btn('Назад до гри', 'resume', false, 'big ghost') : ''}
+    <p class="build">Збірка ${BUILD}</p>
   </div>`;
 }
 
@@ -317,3 +318,6 @@ export function renderModal(state, ui, saves) {
   if (state.phase === 'end') return endScreen(state);
   return '';
 }
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';

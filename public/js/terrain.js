@@ -408,3 +408,6 @@ export function paintForest(size = 600) {
   ctx.putImageData(img, 0, 0);
   return cv;
 }
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';

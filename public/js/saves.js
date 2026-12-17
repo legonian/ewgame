@@ -44,3 +44,6 @@ export function deleteSave(id) {
   try { localStorage.removeItem(GAME_KEY(id)); } catch { /* ignore */ }
   writeIndex(readIndex().filter((e) => e.id !== id));
 }
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';

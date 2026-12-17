@@ -84,3 +84,6 @@ export function coverage(jamCentre, droneCentre) {
   const hi = Math.min(jamCentre + JAM_BW / 2, droneCentre + DRONE_BW / 2);
   return Math.max(0, hi - lo) / DRONE_BW;
 }
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';

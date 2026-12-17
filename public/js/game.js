@@ -467,3 +467,6 @@ export function deserialize(json) {
   for (const dev of state.devices) if (dev.kind === 'jammer') dev.shadow = null;
   return state;
 }
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';

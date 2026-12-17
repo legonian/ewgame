@@ -18,6 +18,22 @@
   </aside>
 </main>
 <div id="modal" hidden></div>
+<p id="stale" hidden>Частина файлів гри — зі старої збірки. Оновіть сторінку з очищенням кешу (Ctrl+Shift+R, на Mac — Cmd+Shift+R). Якщо не допоможе — перевірте, що в репозиторій потрапили всі файли з public/.</p>
 <script type="module" src="js/main.js"></script>
+<script type="module">
+  // Every file carries the same build stamp. A mismatch means the browser
+  // or the host is serving a mix of old and new files.
+  const WANT = '2026-12-17.0739';
+  const names = ['config', 'radio', 'terrain', 'game', 'saves', 'render', 'ui', 'main'];
+  const builds = await Promise.all(names.map((n) => import(`./js/${n}.js`).then((m) => m.BUILD, () => 'missing')));
+  const css = getComputedStyle(document.documentElement).getPropertyValue('--build').trim().replace(/"/g, '');
+  const bad = names.filter((n, i) => builds[i] !== WANT);
+  if (css !== WANT) bad.push('style.css');
+  if (bad.length) {
+    const el = document.getElementById('stale');
+    el.hidden = false;
+    el.title = `Інша збірка: ${bad.join(', ')}`;
+  }
+</script>
 </body>
 </html>

@@ -264,12 +264,15 @@ function dialMove(e) {
 panel.addEventListener('pointerdown', (e) => {
   const svg = e.target.closest('svg.dial.edit');
   if (!svg) return;
+  e.preventDefault(); // no text selection while dragging
   dialDrag = { svg, id: Number(svg.dataset.dial) };
   svg.setPointerCapture(e.pointerId);
   dialMove(e);
 });
 panel.addEventListener('pointermove', (e) => { if (dialDrag) dialMove(e); });
-panel.addEventListener('pointerup', () => { if (dialDrag) { dialDrag = null; refresh(); writeSave(); } });
+const dialEnd = () => { if (dialDrag) { dialDrag = null; refresh(); writeSave(); } };
+panel.addEventListener('pointerup', dialEnd);
+panel.addEventListener('pointercancel', dialEnd);
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && state.phase === 'battle' && !ui.modal) { e.preventDefault(); act('primary'); }
@@ -335,3 +338,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Build stamp: set by tools/stamp.mjs, checked by index.html.
+export const BUILD = '2026-12-17.0739';
